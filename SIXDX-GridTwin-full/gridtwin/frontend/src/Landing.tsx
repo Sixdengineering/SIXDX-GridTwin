@@ -80,7 +80,6 @@ function PhotoBg({ px, py }: { px: number; py: number }) {
         </div>
       </div>
       <div className="lp-shade" />
-      <div className="lp-torch" />
       {sparks.map(s => (
         <svg key={s.id} className="lp-spark" style={{ left: s.x, top: s.y }} aria-hidden>{s.arcs.map((d, k) => <path key={k} d={d} />)}<circle r="6" /></svg>
       ))}
@@ -117,8 +116,6 @@ export function Landing({ onDone }: { onDone: (u: User) => void }) {
     const mv = (e: PointerEvent) => {
       cancelAnimationFrame(raf.current)
       raf.current = requestAnimationFrame(() => {
-        const el = document.querySelector<HTMLElement>('.landing')
-        el?.style.setProperty('--mx', e.clientX + 'px'); el?.style.setProperty('--my', e.clientY + 'px')
         setP({ x: (e.clientX / innerWidth - 0.5) * -2, y: (e.clientY / innerHeight - 0.5) * -2 })
       })
     }

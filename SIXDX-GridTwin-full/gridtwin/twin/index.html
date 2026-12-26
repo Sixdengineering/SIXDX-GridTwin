@@ -356,6 +356,43 @@ function compBox(c){
   const bx=new THREE.Box3();for(const p of host.parts){const b=p.b;bx.expandByPoint(V3(b[0],Math.max(0,b[1]),b[2]));bx.expandByPoint(V3(b[3],b[4],b[5]))}
   return bx;
 }
+/* ---- single units: one phase or unit inside a set ---- */
+let pickedUnit=null,unitTag=null;const unitCache={};
+const unitKey=(m,k)=>{const t=new THREE.Matrix4();m.getMatrixAt(k,t);return [12,13,14].map(i=>t.elements[i].toFixed(2)).join()};
+function unitsOf(id){
+  if(unitCache[id])return unitCache[id];
+  const meshes=pickables.filter(o=>o.isInstancedMesh&&o.userData.cids&&o.userData.cids.includes(id));
+  if(!meshes.length)return [];
+  const map=new Map(),t=new THREE.Matrix4();
+  for(const m of meshes){m.geometry.computeBoundingBox();m.userData.cids.forEach((c,k)=>{if(c!==id)return;m.getMatrixAt(k,t);const key=unitKey(m,k),b=m.geometry.boundingBox.clone().applyMatrix4(t);
+    const u=map.get(key);if(u)u.box.union(b);else map.set(key,{key,box:b,mesh:m,k})})}
+  let units=[...map.values()].sort((a,b)=>a.box.min.x-b.box.min.x||a.box.min.z-b.box.min.z);
+  // some CT sets come as one mesh holding all three units (side by side along x): split it. Breakers stay whole.
+  if(units.length===1&&byId[id].kind==='ct')units=splitPoles(meshes,units[0].k,units[0].box);
+  return unitCache[id]=units;
+}
+function splitPoles(meshes,k,all){
+  const t=new THREE.Matrix4(),v=new THREE.Vector3(),pts=[];
+  for(const m of meshes){m.getMatrixAt(k,t);const p=m.geometry.attributes.position;for(let i=0;i<p.count;i++)pts.push(v.fromBufferAttribute(p,i).applyMatrix4(t).clone())}
+  const w=all.max.x-all.min.x;let c=[1/6,1/2,5/6].map(f=>all.min.x+w*f);
+  for(let it=0;it<12;it++){const sum=[0,0,0],n=[0,0,0];for(const p of pts){const j=c.reduce((best,x,i)=>Math.abs(p.x-x)<Math.abs(p.x-c[best])?i:best,0);sum[j]+=p.x;n[j]++}c=c.map((x,i)=>n[i]?sum[i]/n[i]:x)}
+  const half=Math.min(c[1]-c[0],c[2]-c[1])/2;
+  return c.map(x=>{const box=new THREE.Box3();for(const p of pts)if(Math.abs(p.x-x)<=half)box.expandByPoint(p);return {box,x}});
+}
+function unitAt(id,hit){
+  const u=unitsOf(id);if(u.length<2)return null;
+  if(u[0].x!==undefined)return u.reduce((best,o,i)=>Math.abs(hit.point.x-o.x)<Math.abs(hit.point.x-u[best].x)?i:best,0);
+  const i=u.findIndex(o=>o.key===unitKey(hit.object,hit.instanceId));return i<0?null:i;
+}
+const selBoxOf=()=>S.unit!=null?unitsOf(S.sel)[S.unit].box:compBox(byId[S.sel]);
+function placeUnitTag(rect){
+  if(S.unit==null||!S.sel){if(unitTag)unitTag.style.display='none';return}
+  if(!unitTag){unitTag=document.createElement('div');unitTag.className='lab';unitTag.onclick=()=>select(S.sel,false);$('labels').append(unitTag)}
+  const c=byId[S.sel],n=unitsOf(S.sel).length,text=c.label+' · unit '+(S.unit+1)+' of '+n+' — show all';
+  if(unitTag.textContent!==text){unitTag.textContent=text;unitTag.style.setProperty('--c',LV[c.lvl])}
+  const b=selBoxOf(),p=b.getCenter(new THREE.Vector3());p.y=b.max.y+.6;p.project(camera);
+  unitTag.style.display=p.z<1?'':'none';unitTag.style.left=(p.x+1)/2*rect.width+'px';unitTag.style.top=(1-p.y)/2*rect.height+'px';unitTag.style.zIndex=5;
+}
 function initThree(){
   const el=$('view');
   renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));
@@ -426,7 +463,7 @@ function initThree(){
   // picking
   const ray=new THREE.Raycaster(),mv=new THREE.Vector2();let down=null;
   renderer.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
-  renderer.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const r=renderer.domElement.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mv,camera);const h=ray.intersectObjects(pickables,false)[0];if(h){const id=h.object.userData.cid||(h.object.userData.cids&&h.object.userData.cids[h.instanceId]);if(id)select(id,false)}});
+  renderer.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const r=renderer.domElement.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mv,camera);const h=ray.intersectObjects(pickables,false)[0];if(h){const id=h.object.userData.cid||(h.object.userData.cids&&h.object.userData.cids[h.instanceId]);if(id){const u=unitAt(id,h);pickedUnit=(S.sel===id&&S.unit===u)?null:u;select(id,false)}}});
   const ro=new ResizeObserver(size);ro.observe(el);size();
   view('overview',true);
   $('loading').remove();
@@ -447,7 +484,7 @@ function loadTransformers(){
         h.scale.setScalar(k);h.rotation.y=rot?Math.PI/2:0;h.position.y=.3;w.add(h);
         w.traverse(o=>{if(o.isMesh){o.userData.cid=id;pickables.push(o)}});}
     }
-    if(S.sel&&selBox)selBox.box.copy(compBox(byId[S.sel]));
+    if(S.sel&&selBox)selBox.box.copy(selBoxOf());
   },err=>console.warn('Transformer model failed to load',err));
 }
 const GIS_SCALE=2.4;
@@ -708,7 +745,7 @@ function size(){const el=$('view');const w=el.clientWidth,h=el.clientHeight;rend
 const VIEWS={overview:[[95,120,-175],[0,0,-25]],incoming:[[75,48,25],[25,4,58]],t1:[[62,30,-12],[29,4,14]],bus:[[48,62,-45],[2,4,-98]],t2:[[-75,42,-22],[-18,3,32]]};
 function flyTo(pos,tgt,instant){const p=V3(...pos),t=V3(...tgt);if(instant){camera.position.copy(p);controls.target.copy(t);controls.update();return}fly={p0:camera.position.clone(),t0:controls.target.clone(),p,t,s:performance.now()}}
 function view(v,instant){document.querySelectorAll('#vbar [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));const [p,t]=VIEWS[v];flyTo(p,t,instant)}
-function focus(id){const b=compBox(byId[id]);const c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());const d=Math.max(14,s.length()*1.3);
+function focus(id){const b=S.unit!=null&&S.sel===id?selBoxOf():compBox(byId[id]);const c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());const d=Math.max(S.unit!=null?19:14,s.length()*(S.unit!=null?1.8:1.3));
   const dir=camera.position.clone().sub(controls.target).normalize();fly={p0:camera.position.clone(),t0:controls.target.clone(),t:c,p:c.clone().add(dir.multiplyScalar(d)),s:performance.now()}}
 const col=new THREE.Color();
 function frame(now){
@@ -725,6 +762,7 @@ function frame(now){
   }
   pts.geometry.attributes.position.needsUpdate=true;pts.geometry.attributes.color.needsUpdate=true;
   // labels
+  placeUnitTag($('view').getBoundingClientRect());
   if(S.labels){const r=$('view').getBoundingClientRect();const placed=[];const order=Object.keys(labelEls).sort((a,b)=>(b===S.sel)-(a===S.sel));
     for(const id of order){const b=compBox(byId[id]);const c=b.getCenter(new THREE.Vector3());c.y=b.max.y+1.2;c.project(camera);const d=labelEls[id];
     if(c.z>1||c.x<-1.1||c.x>1.1||c.y<-1.1||c.y>1.1){d.style.display='none';continue}
@@ -808,8 +846,8 @@ function embedInit(){
   setTimeout(()=>window.parent.postMessage({type:'gt-ready'},O),300);
 }
 function select(id,fromLabel){
-  S.sel=id;const c=byId[id];
-  if(selBox&&c){selBox.box.copy(compBox(c));selBox.visible=true}
+  S.sel=id;const c=byId[id];S.unit=pickedUnit;pickedUnit=null;
+  if(selBox&&c){selBox.box.copy(selBoxOf());selBox.visible=true}
   if(renderer&&(fromLabel||true))focus(id);
   document.querySelectorAll('#sld [data-id]').forEach(g=>g.classList.toggle('sel',g.dataset.id===id));
   document.querySelectorAll('#tb tr').forEach(tr=>tr.classList.toggle('cur',tr.dataset.id===id));
@@ -823,7 +861,7 @@ function card(){
     rows=[['HV side',f1(hv.V,1)+' kV · '+f1(hv.I,0)+' A'],['LV side',f1(lv.V,1)+' kV · '+f1(lv.I,0)+' A'],['Power through',f1(lv.P,1)+' MW'],['Loading',f1(ld*100,0)+' %'],['Losses',f1(ls*1000,0)+' kW'],['Top-oil temp (sim.)',f1(hv.on?32+48*ld*ld:24,0)+' °C']]}
   if(id==='BAT'){rows=[['Voltage','220 V DC'],['Current',R.on.B11?'3 A charge':'27 A discharge'],['State of charge',f1(battSoc,0)+' %'],['Backup left',R.on.B11?'Full':f1(battSoc/100*8,1)+' h']]}
   const lv=c.lvl;
-  $('card').innerHTML=`<h3>${esc(c.label)}</h3><div class="meta">${esc(KIND[c.kind]||c.kind)} · <span style="color:${LV[lv]}">${LVN[lv]}</span>${c.parts.length?' · '+c.parts.length+' model part'+(c.parts.length>1?'s':''):''}</div>
+  $('card').innerHTML=`<h3>${esc(c.label)}${S.unit!=null?' · unit '+(S.unit+1)+' of '+unitsOf(id).length:''}</h3><div class="meta">${esc(KIND[c.kind]||c.kind)} · <span style="color:${LV[lv]}">${LVN[lv]}</span>${c.parts.length?' · '+c.parts.length+' model part'+(c.parts.length>1?'s':''):''}</div>
   <p><span class="pill ${scls(st)}">${esc(st)}</span></p><p>${esc(c.fn)}</p>
   <div class="readings">${rows.map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>
   ${c.sw?`<div class="row"><button class="pri" id="tg">${S.sw[id]?'Open breaker':'Close breaker'}</button>${S.sw[id]?'<button class="warn" id="flt">Simulate fault</button>':''}</div>`:''}

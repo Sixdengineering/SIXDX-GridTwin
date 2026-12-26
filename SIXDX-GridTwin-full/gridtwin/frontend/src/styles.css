@@ -129,7 +129,6 @@ pre{white-space:pre-wrap;background:#0c1114;padding:8px;border-radius:6px;max-he
 .lp-who{flex:1;display:flex;flex-direction:column}.lp-who small{color:#8fa3ae}.lp-go{color:#5ad1ff;font-size:18px}
 .lp-foot{font-size:12px;color:#6f8591;margin:14px 0 0}
 
-.lp-torch{position:absolute;inset:0;pointer-events:none;mix-blend-mode:soft-light;background:radial-gradient(220px circle at var(--mx,30%) var(--my,50%),#ffffffcc,#ffffff00 70%)}
 .lp-spark{position:fixed;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:4;animation:lpZap .6s ease-out forwards;filter:drop-shadow(0 0 6px #5ad1ff)}
 .lp-spark path{fill:none;stroke:#dff6ff;stroke-width:1.6}.lp-spark circle{fill:#fff}
 @keyframes lpZap{0%{opacity:1}30%{opacity:.35}45%{opacity:1}100%{opacity:0}}
