@@ -226,9 +226,44 @@
       for (let r = 0; r < 2; r++) for (let k = 0; k < 4; k++) { g.beginPath(); g.arc(w * (.2 + k * .2), h * (.52 + r * .24), w * .07, 0, 7); g.stroke(); }
     };
     sign(-10.2, 2.1, 62.34, Math.PI, .55, .75, board); sign(-17.2, 2.1, 54.34, Math.PI, .55, .75, board);
-    for (const [x, z] of [[-10.2, 70], [-17.2, 46]]) { // fire extinguishers
-      rod(M.red, AT(x, .15, z + .48), AT(x, .95, z + .48), .14); ball(M.red, AT(x, .95, z + .48), .14);
-      rod(M.black, AT(x, .95, z + .48), AT(x, 1.18, z + .48), .04); rod(M.black, AT(x, 1.14, z + .48), AT(x + .22, .55, z + .5), .022);
+    // fire extinguishers: rounded red cylinder on a black foot, brass valve with gauge, two levers, hose and nozzle.
+    // Built facing north; on the viewer's left is +x.
+    const gloss = mat(0xb3100d, .22, .15), plastic = mat(0x141416, .34, .1), brass = mat(0xc49a45, .3, .8), chrome = mat(0xc9cdd0, .28, .75), dial = mat(0xf4f4ef, .5);
+    const label = picture(256, 512, (g, w, h) => {
+      g.fillStyle = '#9c1512'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#17171a'; g.fillRect(14, 18, w - 28, 66); g.textAlign = 'center'; g.fillStyle = '#fff';
+      g.font = '700 25px Arial'; g.fillText('FIRE EXTINGUISHER', w / 2, 50); g.font = '17px Arial'; g.fillText('ABC DRY POWDER  6 kg', w / 2, 74);
+      g.textAlign = 'left'; g.font = '700 17px Arial';
+      ['1  PULL THE PIN', '2  AIM AT THE BASE', '3  SQUEEZE HANDLE', '4  SWEEP SIDE TO SIDE'].forEach((t, i) => g.fillText(t, 20, 124 + i * 32));
+      ['A', 'B', 'C'].forEach((t, i) => { const x = 22 + i * 76; g.fillStyle = '#f4f4ef'; g.fillRect(x, 252, 60, 60); g.fillStyle = '#17171a'; g.font = '700 38px Arial'; g.fillText(t, x + 17, 296); });
+      g.fillStyle = '#f0c419'; g.fillRect(14, 334, w - 28, 34); g.fillStyle = '#17171a'; g.font = '700 16px Arial'; g.fillText('SAFE ON LIVE EQUIPMENT', 24, 357);
+      g.fillStyle = '#f3d9d8'; for (let y = 392; y < 486; y += 13) g.fillRect(20, y, 150 + (y * 7) % 66, 4);
+    });
+    const labelMat = mat(0xffffff, .32, .05, { map: label });
+    const extinguisher = (x, z) => {
+      const add = (m, geo, px, py, pz) => { geo.translate(x + px, py, -z + pz); put(m, geo); };
+      const cyl = (m, r1, r2, h, px, py, pz) => add(m, new THREE.CylinderGeometry(r1, r2, h, 24), px, py, pz);
+      const link = (m, a, b, w, t) => { // a flat lever from a to b, in the x-y plane
+        const g = new THREE.BoxGeometry(Math.hypot(b[0] - a[0], b[1] - a[1]), t, w); g.rotateZ(Math.atan2(b[1] - a[1], b[0] - a[0]));
+        add(m, g, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0);
+      };
+      add(gloss, new THREE.LatheGeometry([[0, .03], [.14, .03], [.15, .06], [.15, .85], [.143, .905], [.118, .955], [.082, .99], [.046, 1.008], [0, 1.01]].map((p) => new THREE.Vector2(p[0], p[1])), 32), 0, 0, 0);
+      cyl(plastic, .157, .157, .2, 0, .1, 0); // foot
+      cyl(chrome, .05, .05, .025, 0, 1.015, 0); cyl(brass, .036, .044, .085, 0, 1.065, 0); cyl(brass, .024, .024, .05, 0, 1.12, 0);
+      const ring = new THREE.CylinderGeometry(.04, .04, .032, 24); ring.rotateX(Math.PI / 2); add(brass, ring, 0, 1.062, -.052);
+      const face = new THREE.CircleGeometry(.032, 24); face.rotateY(Math.PI); add(dial, face, 0, 1.062, -.069);
+      add(M.green, new THREE.BoxGeometry(.024, .008, .002), -.004, 1.078, -.07); add(plastic, new THREE.BoxGeometry(.004, .028, .002), 0, 1.07, -.0705);
+      link(gloss, [-.01, 1.11], [-.2, 1.085], .045, .022); link(plastic, [-.015, 1.098], [-.12, 1.083], .038, .014); // carry handle
+      link(chrome, [.02, 1.14], [-.09, 1.175], .04, .016); link(chrome, [-.085, 1.173], [-.215, 1.215], .04, .016); // squeeze lever
+      add(M.yellow, new THREE.TorusGeometry(.022, .006, 8, 18), .045, 1.135, -.05); // safety pin
+      const hose = new THREE.CatmullRomCurve3([[.035, 1.06, 0], [.14, 1.11, 0], [.25, 1.07, -.01], [.31, .86, -.02], [.285, .56, -.03], [.225, .37, -.025], [.205, .29, -.02]].map((p) => new THREE.Vector3(x + p[0], p[1], -z + p[2])));
+      put(plastic, new THREE.TubeGeometry(hose, 60, .021, 12, false));
+      cyl(brass, .027, .027, .07, .205, .265, -.02); cyl(plastic, .03, .045, .11, .205, .175, -.02); // nozzle
+      add(plastic, new THREE.BoxGeometry(.1, .09, .07), .18, .16, -.01); // hose clip on the foot
+      const wrap = new THREE.CylinderGeometry(.1515, .1515, .56, 24, 1, true, Math.PI - .95, 1.9); add(labelMat, wrap, 0, .53, 0);
+    };
+    for (const [x, z] of [[-10.2, 70], [-17.2, 46]]) {
+      extinguisher(x, z + .52);
       sign(x, 1.55, z + .34, Math.PI, .34, .34, words(['FIRE'], '#c62f27', '#ffffff', '#ffffff'));
     }
     box(M.grey, -10.2, 1.55, 54.4, .42, .5, .16); rod(M.red, AT(-10.2, 1.55, 54.49), AT(-10.2, 1.55, 54.56), .12); rod(M.lead, AT(-10.2, 1.8, 54.36), AT(-10.2, H, 54.36), .03);
