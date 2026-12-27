@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 import anthropic
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -631,6 +631,16 @@ async def startup():
 
 
 # ---------------------------------------------------------------- static frontend + twin
+@app.middleware("http")
+async def recheck_pages(request: Request, call_next):
+    # Without this a browser reuses its saved copy of the 3D view after a new deploy. "no-cache" still
+    # saves it, but asks first: unchanged files come back as a short 304. Hashed /assets are left alone.
+    response = await call_next(request)
+    if request.url.path.startswith("/twin") or response.headers.get("content-type", "").startswith("text/html"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 app.mount("/twin", StaticFiles(directory=ROOT / "twin", html=True), name="twin")
 DIST = ROOT / "frontend" / "dist"
 if DIST.exists():
