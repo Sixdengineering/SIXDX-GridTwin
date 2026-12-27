@@ -495,7 +495,7 @@ function initThree(){
   pts.frustumCulled=false;scene.add(pts);
   selBox=new THREE.Box3Helper(new THREE.Box3(),0xffffff);selBox.visible=false;scene.add(selBox);
   // labels
-  const major=['TWR','L1-CB','L2-CB','GIS','T1','A-CB','B-CB','BUS1','BUS2','C-CB','D-CB','T2','F1-CB','F2-CB','F3-CB1','G33-1','G11','T3','T4','BAT'];
+  const major=['TWR','L1-CB','L2-CB','GIS','T1','A-CB','B-CB','BUS1','BUS2','C-CB','D-CB','T2','F1-CB','F2-CB','F3-CB1','G33-1','G33-2','G11','T3','T4','BAT'];
   for(const id of major){const c=byId[id];const d=document.createElement('div');d.className='lab';d.style.setProperty('--c',LV[c.lvl]);d.onclick=()=>select(id,true);$('labels').append(d);labelEls[id]=d}
   // picking
   const ray=new THREE.Raycaster(),mv=new THREE.Vector2();let down=null;
