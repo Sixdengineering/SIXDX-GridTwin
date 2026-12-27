@@ -225,6 +225,7 @@ body.embed .lab small{display:none}body.embed .lab{box-shadow:0 0 0 2px var(--st
 <script src="isolator-model.js"></script>
 <script src="ct-model.js"></script>
 <script src="platform-texture.js"></script>
+<script src="breaker-model.js"></script>
 <script src="gis11-model.js"></script>
 <script src="cable-room.js"></script>
 <script>
@@ -959,7 +960,7 @@ function loadEquipment(){
       let geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setIndex(new THREE.BufferAttribute(dec(p.i,p.w===32?Uint32Array:Uint16Array),1));geo.computeVertexNormals();
       const smooth=t==='tower11';if(smooth){const W=weld(pos,dec(p.i,p.w===32?Uint32Array:Uint16Array));geo=smoothGIS(W.pos,W.idx,{iter:0,crease:p.c[0]+p.c[1]+p.c[2]===0?31:40})}
       const mt=new THREE.MeshStandardMaterial({color:new THREE.Color(p.c[0],p.c[1],p.c[2]).convertLinearToSRGB(),metalness:Math.min(.3,p.m),roughness:.55,side:THREE.DoubleSide,flatShading:!smooth});
-      const skins=(t==='isulator02'||t==='post_insulator')&&window.texturePlatformSet?window.texturePlatformSet(pos,geo.index.array,inst[0].m,t):[[geo,mt]]; // CT platform sets and post insulators get textured pieces
+      const skins=t==='cb'&&window.skinBreaker?window.skinBreaker(pos,geo.index.array,p===ty.parts[1]):(t==='isulator02'||t==='post_insulator')&&window.texturePlatformSet?window.texturePlatformSet(pos,geo.index.array,inst[0].m,t):[[geo,mt]]; // CT platform sets and post insulators get textured pieces
       for(const [geo,mt] of skins){
       const im=new THREE.InstancedMesh(geo,mt,inst.length);
       inst.forEach((it,k)=>{m4.set(...it.m);if(t.startsWith('gis33'))m4.premultiply(turn33);im.setMatrixAt(k,m4)});im.instanceMatrix.needsUpdate=true;
