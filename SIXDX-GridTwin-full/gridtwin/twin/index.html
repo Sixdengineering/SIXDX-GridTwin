@@ -198,6 +198,10 @@ body.embed .lab small{display:none}body.embed .lab{box-shadow:0 0 0 2px var(--st
 <script src="gantry-model.js?v=2"></script>
 <script src="gis220-model.js"></script>
 <script src="equipment-models.js"></script>
+<script src="isolator-model.js"></script>
+<script src="ct-model.js"></script>
+<script src="platform-texture.js"></script>
+<script src="gis11-model.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -274,7 +278,7 @@ function simulate(){
 }
 function ekey(id){
   if(E[id])return id;
-  const m={TWR:'IN',GIS:'T1-HV',T1:'T1-HV',BGAN:'BUS1',SGAN:'SGAN',T2:'T2-HV','G33-2':'T2-LV','G33-1':'G33',T3:'T3-HV',T4:'T4-HV',ACDB:'LV',CHG:'LV',CTRL:'LV',BAT:'DC',DCDB:'DC'};
+  const m={TWR:'IN',GIS:'T1-HV',T1:'T1-HV',BGAN:'BUS1',SGAN:'SGAN',T2:'T2-HV','G33-2':'T2-LV','G33-1':'G33',G11:'B11',T3:'T3-HV',T4:'T4-HV',ACDB:'LV',CHG:'LV',CTRL:'LV',BAT:'DC',DCDB:'DC'};
   if(m[id])return m[id];
   for(const [p,k] of [['L1-','L1-CB'],['L2-','L2-CB'],['A-','A-CB'],['B-','B-CB'],['C-','C-CB'],['D-','D-CB'],['F1-','F1-CB'],['F2-','F2-CB'],['F3-','F3']])if(id.startsWith(p))return k;
   return null;
@@ -352,6 +356,10 @@ function makePart(kind,b,id){
 const busC={BUS1:[3.6,9,-93.2],BUS2:[3.8,9,-107.5]};
 function compBox(c){
   const host=c.host?byId[c.host]:c;
+  if(c.id==='GIS'&&hall)return hall.box.clone();
+  if(c.id==='CTRL'&&panelHall)return panelHall.box.clone();
+  if(isos[c.id])return isos[c.id].box.clone();
+  if(cts[c.id])return cts[c.id].box.clone();
   if(busC[c.id]){const [x,y,z]=busC[c.id];return new THREE.Box3(V3(-29.5,y-1,z+3.5),V3(37,y+1,z-3.5))}
   const bx=new THREE.Box3();for(const p of host.parts){const b=p.b;bx.expandByPoint(V3(b[0],Math.max(0,b[1]),b[2]));bx.expandByPoint(V3(b[3],b[4],b[5]))}
   return bx;
@@ -361,6 +369,7 @@ let pickedUnit=null,unitTag=null;const unitCache={};
 const unitKey=(m,k)=>{const t=new THREE.Matrix4();m.getMatrixAt(k,t);return [12,13,14].map(i=>t.elements[i].toFixed(2)).join()};
 function unitsOf(id){
   if(unitCache[id])return unitCache[id];
+  if(cts[id])return unitCache[id]=cts[id].units.map(box=>({box}));
   const meshes=pickables.filter(o=>o.isInstancedMesh&&o.userData.cids&&o.userData.cids.includes(id));
   if(!meshes.length)return [];
   const map=new Map(),t=new THREE.Matrix4();
@@ -381,6 +390,7 @@ function splitPoles(meshes,k,all){
 }
 function unitAt(id,hit){
   const u=unitsOf(id);if(u.length<2)return null;
+  if(cts[id])return hit.object.userData.phase??null;
   if(u[0].x!==undefined)return u.reduce((best,o,i)=>Math.abs(hit.point.x-o.x)<Math.abs(hit.point.x-u[best].x)?i:best,0);
   const i=u.findIndex(o=>o.key===unitKey(hit.object,hit.instanceId));return i<0?null:i;
 }
@@ -458,12 +468,15 @@ function initThree(){
   pts.frustumCulled=false;scene.add(pts);
   selBox=new THREE.Box3Helper(new THREE.Box3(),0xffffff);selBox.visible=false;scene.add(selBox);
   // labels
-  const major=['TWR','L1-CB','L2-CB','GIS','T1','A-CB','B-CB','BUS1','BUS2','C-CB','D-CB','T2','F1-CB','F2-CB','F3-CB1','G33-1','T3','T4','BAT'];
+  const major=['TWR','L1-CB','L2-CB','GIS','T1','A-CB','B-CB','BUS1','BUS2','C-CB','D-CB','T2','F1-CB','F2-CB','F3-CB1','G33-1','G11','T3','T4','BAT'];
   for(const id of major){const c=byId[id];const d=document.createElement('div');d.className='lab';d.style.setProperty('--c',LV[c.lvl]);d.onclick=()=>select(id,true);$('labels').append(d);labelEls[id]=d}
   // picking
   const ray=new THREE.Raycaster(),mv=new THREE.Vector2();let down=null;
   renderer.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
   renderer.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const r=renderer.domElement.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mv,camera);const h=ray.intersectObjects(pickables,false)[0];if(h){const id=h.object.userData.cid||(h.object.userData.cids&&h.object.userData.cids[h.instanceId]);if(id){const u=unitAt(id,h);pickedUnit=(S.sel===id&&S.unit===u)?null:u;select(id,false)}}});
+  renderer.domElement.addEventListener('wheel',e=>{if(e.deltaY>=0)return;const r=renderer.domElement.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mv,camera);
+    for(const hl of [hall,panelHall]){if(!hl||!ray.ray.intersectsBox(hl.box))continue;const h=ray.intersectObjects(pickables,false)[0];
+      if(!h||h.object.userData.cid===hl.cid){fly=null;controls.target.lerp(hl.line?hl.line.closestPointToPoint(ray.ray.intersectBox(hl.box,new THREE.Vector3()),true,new THREE.Vector3()):hl.center,.18)}break}},{passive:true});
   const ro=new ResizeObserver(size);ro.observe(el);size();
   view('overview',true);
   $('loading').remove();
@@ -495,9 +508,9 @@ function gisXf(){const D=window.GIS220_MODEL,c=comps.find(c=>c.id==='GIS');if(!D
   const cx=(b[0]+b[3])/2,cz=(b[2]+b[5])/2,L=D.sz[0],Wd=D.sz[1],s=Math.min((b[3]-b[0])/L,(b[5]-b[2])/Wd)*.94*GIS_SCALE;
   return {s,f:([X,Y,Z])=>[cx+(X-(D.mn[0]+L/2))*s,(Z-D.mn[2])*s+.02,cz-(Y-(D.mn[1]+Wd/2))*s]}} // twin coords (z not mirrored)
 function sagLine(a,b,sag,n=14){const o=[];for(let i=0;i<=n;i++){const t=i/n;o.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t-4*sag*t*(1-t),a[2]+(b[2]-a[2])*t])}return o}
-let gisPipes=[],gisBush=[],gisSup=[],gisJump=[];
+let gisPipes=[],gisBush=[],gisSup=[],gisJump=[],gisPortals=[];
+const IN_R=.31,IN_H=6.9; // incoming 220 kV ducts, as on site: three fat ducts side by side at one height
 const T1_TOPS=[[29.27,8.15,12.92],[31.06,8.15,12.92],[32.84,8.15,12.92]]; /* caps of the T1 model tall bushing row facing the GIS (twin coords) */ const PIPE_R=.24,BUSH_H=4.6;
-function pipeRoute(A,B,yk,zt){return [A,[A[0],yk,A[2]],[A[0],yk,zt],[B[0],yk,zt],[B[0],yk,B[2]],B]} // twin coords, orthogonal runs
 function lifted(r){const o=[];for(let i=1;i<r.length;i++){const a=r[i-1],b=r[i],n=Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])/.8));
   for(let j=(i>1?1:0);j<=n;j++){const t=j/n;o.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t+PIPE_R+.06,a[2]+(b[2]-a[2])*t])}}return o}
 function addEndGantryStrings(){ // end bus gantries: strain strings on the bare face too (bus conductors land there on the east end)
@@ -558,7 +571,7 @@ function snapToStrings(){ // every conductor that ends at a gantry beam lands on
 function ctStuds(){ // live-tank CTs (tower11 model): conductors enter and leave at the centre of the head studs, straight along the stud
   const m=window.EQUIPMENT_MODELS&&window.EQUIPMENT_MODELS.tower11;if(!m)return;
   const ST=[[-.9778,3.0788,-.5173],[-.5987,3.0802,-.5227]],D=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
-  for(const it of m.inst){const M=it.m,tp=ST.map(s=>{const w=[0,1,2].map(r=>M[r*4]*s[0]+M[r*4+1]*s[1]+M[r*4+2]*s[2]+M[r*4+3]);return [w[0],w[1],-w[2]]});
+  for(const it of m.inst){if(ctNames().includes(it.n))continue;const M=it.m,tp=ST.map(s=>{const w=[0,1,2].map(r=>M[r*4]*s[0]+M[r*4+1]*s[1]+M[r*4+2]*s[2]+M[r*4+3]);return [w[0],w[1],-w[2]]});
     tp.forEach((t,k)=>{const o=tp[1-k],l=D(t,o),dir=[(t[0]-o[0])/l,(t[1]-o[1])/l,(t[2]-o[2])/l];
       let best=null,bd=.4;for(const w of wires)for(const end of [0,w.p.length-1]){const dd=D(w.p[end],t);if(dd<bd){bd=dd;best=[w,end]}}
       if(!best)return;const [w,end]=best,L=w.p.length,e=w.p[end],d=[t[0]-e[0],t[1]-e[1],t[2]-e[2]];
@@ -582,7 +595,9 @@ function gisRewire(){ // conductors: line-bay sealing ends -> GIS bay-side pipes
   T1_LV.forEach((t,k)=>wires.push({e:'B-CB',g:'T1_to_BayB',p:sagLine(t,BAYB[k],.9,20)}));
   const used=new Set();
   for(const e of ['L1-CB','L2-CB']){const cm=mean(CSE[e]);let bi=-1;bay.forEach((g,i)=>{if(!used.has(i)&&(bi<0||Math.abs(mean(g)-cm)<Math.abs(mean(bay[bi])-cm)))bi=i});used.add(bi);
-    const G=bay[bi].slice().sort((a,b)=>a[0]-b[0]),zt=CSE[e][0][2]-1.6;CSE[e].forEach((c,k)=>{const r=pipeRoute(G[k],c,G[k][1]+.3+k*.75,zt);gisPipes.push(r);wires.push({e,g:'CSE_to_GIS',p:lifted(r)})})}
+    const G=bay[bi].slice().sort((a,b)=>a[0]-b[0]);CSE[e].forEach((c,k)=>{const zj=39.9+(2-k)*1.7, // each phase steps sideways to its termination at its own distance
+      r=[G[k],[G[k][0],IN_H,G[k][2]],[G[k][0],IN_H,zj],[c[0],IN_H,zj],[c[0],IN_H,c[2]],c];r.incoming=true;gisPipes.push(r);wires.push({e,g:'CSE_to_GIS',p:lifted(r)})});
+    gisPortals.push({z:38.7,xs:G.map(p=>p[0])},{z:45.4,xs:CSE[e].map(c=>c[0])})}
   const tm=mean(T1B),ti=Math.abs(mean(tr[0])-tm)<Math.abs(mean(tr[1])-tm)?0:1,TG=tr[ti].slice().sort((a,b)=>a[0]-b[0]);
   // GIS -> elevated gas-insulated ducts on steel frames -> SF6/air bushings -> overhead jumpers -> T1 HV bushings
   const yd=TG[0][1],zb=T1B[0][2]+4.6,xm=mean(T1B);
@@ -639,11 +654,136 @@ function loadGIS220(){
   const geo=smoothGIS(pos,dec(D.i,Uint32Array),GIS_SMOOTH);
   const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:new THREE.Color(0xb9c2c8).convertSRGBToLinear(),metalness:.45,roughness:.38,side:THREE.DoubleSide}));
   m.material.userData.lin=1;m.castShadow=m.receiveShadow=true;m.userData.cid='GIS';scene.add(m);pickables.push(m);
-  // grow the hall walls around the larger model
-  geo.computeBoundingBox();const bb=geo.boundingBox,pad=.7,x0=Math.min(bb.min.x-pad,b[0]),x1=Math.max(bb.max.x+pad,b[3]),z0=Math.min(bb.min.z-pad,-b[5]),z1=Math.max(bb.max.z+pad,-b[2]),h=b[4];
+  // hall building around the larger model
+  geo.computeBoundingBox();const bb=geo.boundingBox,pad=.7,x0=Math.min(bb.min.x-pad,b[0]),x1=Math.max(bb.max.x+pad,b[3]),z0=Math.min(bb.min.z-pad,-b[5]),z1=Math.max(bb.max.z+pad,-b[2]);
   groups.GIS.traverse(o=>{if(o.isMesh&&o.material===M.wall)o.visible=false});
-  for(const [px,pz,sx,sz] of [[(x0+x1)/2,z0,x1-x0,.15],[(x0+x1)/2,z1,x1-x0,.15],[x0,(z0+z1)/2,.15,z1-z0],[x1,(z0+z1)/2,.15,z1-z0]]){
-    const w=new THREE.Mesh(GB,M.wall);w.scale.set(sx,h,sz);w.position.set(px,h/2,pz);w.castShadow=w.receiveShadow=true;w.userData.cid='GIS';scene.add(w);pickables.push(w)}
+  hall=buildHall('GIS',x0,x1,z0,z1,bb.max.y+1.2);
+  tiledFloor(x0,x1,z0,z1,[[bb.min.x,bb.max.x,bb.min.z,bb.max.z]]);
+}
+/* ---- 220 kV GIS hall: styled like the control building; roof and walls open up as the camera comes closer ---- */
+let hall=null,panelHall=null;
+function buildHall(cid,x0,x1,z0,z1,H,opt={}){
+  const mats={wall:[],roof:[],base:[]},meshes=[];
+  const mk=(group,color,o)=>{const m=new THREE.MeshStandardMaterial(Object.assign({color:new THREE.Color(color).convertSRGBToLinear(),roughness:.85,metalness:0},o));m.userData.lin=1;m.userData.tri=1;mats[group].push(m);return m};
+  const cream=mk('wall',0xe8dcbc),trim=mk('wall',0x8593ab),frame=mk('wall',0x56678a),glass=mk('wall',0x1f3150,{roughness:.15,metalness:.2}),white=mk('wall',0xdfe3e8);
+  const roofTop=mk('roof',0xb4b8bb),fascia=mk('roof',0x8593ab),base=mk('base',0x8b8d8e);
+  const put=(m,x,y,z,sx,sy,sz)=>{const o=new THREE.Mesh(GB,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.castShadow=o.receiveShadow=true;o.userData.cid=cid;
+    o.raycast=function(r,hits){if(this.visible)THREE.Mesh.prototype.raycast.call(this,r,hits)}; // a hidden wall must not catch clicks
+    scene.add(o);pickables.push(o);meshes.push(o);return o};
+  const cx=(x0+x1)/2,cz=(z0+z1)/2,faces=[['x',x1,1],['x',x0,-1],['z',z1,1],['z',z0,-1]];
+  const extra=o=>{o.userData.cid=cid;o.raycast=function(r,hits){if(this.visible)THREE.Mesh.prototype.raycast.call(this,r,hits)};scene.add(o);pickables.push(o);meshes.push(o);return o};
+  // where the gas ducts pass through a wall (one framed opening per feeder, as on site)
+  const crossings=faces.map(()=>[]);
+  for(const r of cid==='GIS'?gisPipes:[]){const v=r.map(q=>V3(...q));
+    for(let i=1;i<v.length;i++)faces.forEach(([axis,at],j)=>{const a=v[i-1],b=v[i],o=axis==='x'?'z':'x';
+      if((a[axis]-at)*(b[axis]-at)>=0)return;const t=(at-a[axis])/(b[axis]-a[axis]),u=a[o]+(b[o]-a[o])*t,y=a.y+(b.y-a.y)*t;
+      if(u>(axis==='x'?z0:x0)&&u<(axis==='x'?z1:x1)&&y<H)crossings[j].push({u,y,R:r.incoming?IN_R:PIPE_R})})}
+  const lineX=id=>(byId[id].parts[0].b[0]+byId[id].parts[0].b[3])/2,split=(lineX('L1-CB')+lineX('L2-CB'))/2;
+  const plate=text=>{const c=document.createElement('canvas');c.width=512;c.height=128;const x=c.getContext('2d');
+    x.fillStyle='#e9c21c';x.fillRect(0,0,512,128);x.strokeStyle='#111';x.lineWidth=8;x.strokeRect(8,8,496,112);
+    x.fillStyle='#111';x.font='bold 62px Arial';x.textAlign='center';x.textBaseline='middle';x.fillText(text,256,68,470);
+    const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=8;
+    const m=mk('wall',0xffffff,{map:t,roughness:.6});return m};
+  const collar=new THREE.TorusGeometry(PIPE_R*1.3,.07,10,24),steel=mk('wall',0x767c80,{metalness:.4,roughness:.5});
+  // axis 'x' = faces looking along x (east/west), 'z' = faces looking along z
+  faces.forEach(([axis,at,n],j)=>{
+    const len=axis==='x'?z1-z0:x1-x0,mid=axis==='x'?cz:cx,bays=opt.doors&&len>30?6:len>17?4:3,bw=len/bays;
+    const dr=opt.doors&&opt.doors.find(d=>d.axis===axis&&d.n===n);
+    // u = along the face, y = height of the box centre, d = how far the box centre stands out from the wall line
+    const on=(m,u,y,w,h,t,d)=>axis==='x'?put(m,at+n*d,y,mid+u,t,h,w):put(m,mid+u,y,at+n*d,w,h,t);
+    const holes=[];
+    for(const c of crossings[j].sort((a,b)=>a.u-b.u)){const h=holes[holes.length-1];if(h&&c.u-h.pts[h.pts.length-1].u<2.5)h.pts.push(c);else holes.push({pts:[c]})}
+    for(const h of holes){h.u0=h.pts[0].u-mid-.6;h.u1=h.pts[h.pts.length-1].u-mid+.6;h.y0=Math.min(...h.pts.map(p=>p.y))-.55;h.y1=Math.max(...h.pts.map(p=>p.y))+.55}
+    const free=(a,b)=>holes.filter(h=>h.u0<b-.001&&h.u1>a+.001).sort((p,q)=>p.y0-q.y0).reduce((r,h)=>{const [lo,hi]=r.pop();if(h.y0>lo)r.push([lo,h.y0]);r.push([Math.max(lo,h.y1),hi]);return r},[[.5,H]]).filter(([lo,hi])=>hi-lo>.01);
+    const cuts=[-len/2,len/2,...holes.flatMap(h=>[h.u0,h.u1])].filter(u=>u>=-len/2&&u<=len/2).sort((a,b)=>a-b);
+    on(base,0,.25,len+.3,.5,.4,0);
+    for(let i=1;i<cuts.length;i++){const a=cuts[i-1],b=cuts[i];if(b-a>.01)for(const [lo,hi] of free(a,b))on(cream,(a+b)/2,(lo+hi)/2,b-a,hi-lo,.22,0)}
+    for(let i=0;i<=bays;i++){const u=-len/2+i*bw;for(const [lo,hi] of free(u-.23,u+.23))on(trim,u,(lo+hi)/2,.45,hi-lo,.3,.05)}
+    for(const h of holes){
+      const w=h.u1-h.u0,um=(h.u0+h.u1)/2,ym=(h.y0+h.y1)/2;
+      on(steel,um,h.y0,w+.2,.16,.36,0);on(steel,um,h.y1,w+.2,.16,.36,0);on(steel,h.u0,ym,.16,h.y1-h.y0,.36,0);on(steel,h.u1,ym,.16,h.y1-h.y0,.36,0);
+      for(const p of h.pts){const o=new THREE.Mesh(collar,steel);o.scale.setScalar(p.R/PIPE_R);if(axis==='x'){o.rotation.y=Math.PI/2;o.position.set(at,p.y,p.u)}else o.position.set(p.u,p.y,at);extra(o)}
+      const world=h.pts.reduce((t,p)=>t+p.u,0)/h.pts.length;
+      const mat=plate(axis==='z'&&n<0?(world<split?'220 kV LINE-1':'220 kV LINE-2'):'TRANSFORMER T1'),pw=Math.min(3.4,w+.8);
+      for(const side of [1,-1]){const o=new THREE.Mesh(new THREE.PlaneGeometry(pw,pw/4),mat),d=at+n*side*.2;
+        if(axis==='x'){o.position.set(d,h.y0-.75,mid+um);o.rotation.y=n*side>0?Math.PI/2:-Math.PI/2}else{o.position.set(mid+um,h.y0-.75,d);o.rotation.y=n*side>0?0:Math.PI}extra(o)}
+    }
+    for(let i=0;i<bays;i++){
+      const door=opt.doors?!!dr&&dr.u-mid>=-len/2+i*bw&&dr.u-mid<-len/2+(i+1)*bw:axis==='x'&&n>0&&i===1;
+      const u=door&&dr?dr.u-mid:-len/2+(i+.5)*bw,side=i===0||i===bays-1;
+      if(door){
+        on(frame,u,2.15,2.9,3.3,.14,.12);on(glass,u,2.05,2.5,3.1,.08,.2);on(white,u,2.05,.08,3.1,.06,.25);on(white,u,2.9,2.5,.08,.06,.25);
+        on(trim,u,4.15,dr?dr.trim:4.6,.3,1.7,.85);
+        for(let k=0;k<3;k++)on(base,u,.5-(k+1)*.16/2-k*.02,3.6,.5-k*.16,.45,.3+k*.45);
+      }else if((axis==='x'||side)&&!holes.some(h=>h.u0<u+bw*.4&&h.u1>u-bw*.4)){ // no window where the ducts pass
+        const w=Math.min(3,bw*.6);
+        on(frame,u,3.35,w+.3,2.4,.12,.12);on(glass,u,3.35,w,2.1,.08,.19);
+        for(const k of [-1,1])on(white,u+k*w/6,3.35,.07,2.1,.05,.24);
+        on(white,u,3.8,w,.07,.05,.24);on(white,u,2.1,w+.45,.14,.3,.2);on(trim,u,4.8,w+.7,.2,.85,.45);
+      }
+    }
+    on(fascia,0,H+.4,len+1.1,.8,.3,.45);
+  });
+  put(roofTop,cx,H+.12,cz,x1-x0+.9,.24,z1-z0+.9);
+  const box=new THREE.Box3(new THREE.Vector3(x0,0,z0),new THREE.Vector3(x1,H+.8,z1));
+  return {cid,box,mats,meshes,center:box.getCenter(new THREE.Vector3()),r:box.getSize(new THREE.Vector3()).length()/2,shown:{}};
+}
+/* ---- hall floor: polished tiles with a yellow safety line around each footprint [x from, x to, z from, z to] ---- */
+function tiledFloor(x0,x1,z0,z1,footprints){
+  const mat=o=>{const m=new THREE.MeshStandardMaterial(Object.assign({roughness:.8,metalness:0},o));m.userData.lin=1;m.userData.tri=1;m.polygonOffset=true;m.polygonOffsetFactor=m.polygonOffsetUnits=-2;return m};
+  // polished vitrified tiles, 1.2 m square
+  const cv=document.createElement('canvas');cv.width=cv.height=512;const q=cv.getContext('2d');
+  for(let i=0;i<4;i++)for(let j=0;j<4;j++){q.fillStyle='hsl(75,5%,'+(63+((i*7+j*5)%4))+'%)';q.fillRect(i*128,j*128,128,128)}
+  for(let i=0;i<7000;i++){q.fillStyle=Math.random()<.5?'rgba(255,255,255,.09)':'rgba(70,70,55,.07)';q.fillRect(Math.random()*512,Math.random()*512,1+Math.random()*3,1+Math.random()*3)}
+  q.strokeStyle='#777b74';q.lineWidth=2.5;for(let i=0;i<=4;i++){q.beginPath();q.moveTo(i*128,0);q.lineTo(i*128,512);q.moveTo(0,i*128);q.lineTo(512,i*128);q.stroke()}
+  const t=new THREE.CanvasTexture(cv);t.encoding=THREE.sRGBEncoding;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=renderer.capabilities.getMaxAnisotropy();t.repeat.set((x1-x0)/4.8,(z1-z0)/4.8);
+  const floor=(w,d,m,x,y,z)=>{const o=new THREE.Mesh(new THREE.PlaneGeometry(w,d),m);o.rotation.x=-Math.PI/2;o.position.set(x,y,z);o.receiveShadow=true;scene.add(o)};
+  floor(x1-x0,z1-z0,mat({map:t,roughness:.34,metalness:.05}),(x0+x1)/2,.04,(z0+z1)/2);
+  const yellow=mat({color:new THREE.Color(0xe3b91a).convertSRGBToLinear(),roughness:.55}),gap=.6,wd=.12;
+  for(const p of footprints){const a=Math.max(x0+.3,p[0]-gap),d=Math.min(x1-.3,p[1]+gap),e=Math.max(z0+.3,p[2]-gap),f=Math.min(z1-.3,p[3]+gap);
+    for(const z of [e,f])floor(d-a+wd,wd,yellow,(a+d)/2,.055,z);
+    for(const x of [a,d])floor(wd,f-e+wd,yellow,x,.055,(e+f)/2)}
+}
+/* ---- panel room: a hall like the GIS one on the lines of the old low walls, with a tiled floor ---- */
+function loadPanelHall(){
+  const c=byId.CTRL,g=groups.CTRL;if(!c||!g||!c.parts.length)return;
+  const P=c.parts.map(p=>({x0:p.b[0],x1:p.b[3],z0:-p.b[5],z1:-p.b[2]}));
+  const x0=Math.min(...P.map(p=>p.x0)),x1=Math.max(...P.map(p=>p.x1)),z0=Math.min(...P.map(p=>p.z0)),z1=Math.max(...P.map(p=>p.z1));
+  g.traverse(o=>{if(o.isMesh){const i=pickables.indexOf(o);if(i>=0)pickables.splice(i,1)}});g.clear();
+  const inside=comps.filter(c=>c.kind==='panel'||c.kind==='battery').flatMap(c=>c.parts.map(p=>p.b));
+  const H=Math.max(...inside.map(b=>b[4]))+1.2,cx=(x0+x1)/2,cz=(z0+z1)/2,w=Math.min(x1-x0,z1-z0);
+  // doors where the old walls had their openings: east side and north end
+  panelHall=buildHall('CTRL',x0,x1,z0,z1,H,{doors:[{axis:'x',n:1,u:-43.55,trim:4.6},{axis:'z',n:-1,u:-6.7,trim:3.4}]});
+  // the hall is long and narrow, so it opens by the distance to its centre line rather than to its middle
+  panelHall.line=new THREE.Line3(new THREE.Vector3(cx,H/2,z0+w/2),new THREE.Vector3(cx,H/2,z1-w/2));panelHall.r=Math.hypot(w,H,w)/2;
+  const mat=o=>{const m=new THREE.MeshStandardMaterial(Object.assign({roughness:.8,metalness:0},o));m.userData.lin=1;m.userData.tri=1;return m};
+  const flat=(col,o)=>mat(Object.assign({color:new THREE.Color(col).convertSRGBToLinear()},o));
+  const add=(geo,m,x,y,z)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.receiveShadow=true;scene.add(o);return o};
+  const slab=(m,x,y,z,sx,sy,sz)=>{const o=add(GB,m,x,y,z);o.scale.set(sx,sy,sz);o.castShadow=true};
+  // inner walls (battery room and the other partitions) stay where they were
+  const cream=flat(0xe8dcbc),trim=flat(0x8593ab);
+  for(const p of P){const sx=p.x1-p.x0,sz=p.z1-p.z0;if(sx>sz?p.z0<z0+.5||p.z1>z1-.5:p.x0<x0+.5||p.x1>x1-.5)continue;
+    slab(cream,(p.x0+p.x1)/2,1.15,(p.z0+p.z1)/2,sx,2.3,sz);slab(trim,(p.x0+p.x1)/2,2.34,(p.z0+p.z1)/2,sx+.06,.1,sz+.06)}
+  const footprints=comps.filter(c=>c.kind==='panel'||c.kind==='battery').map(c=>{const u=unitsOf(c.id),bx=u.length?u.reduce((all,o)=>all.union(o.box),new THREE.Box3()):compBox(c);return [bx.min.x,bx.max.x,bx.min.z,bx.max.z]});
+  tiledFloor(x0,x1,z0,z1,footprints);
+}
+/* ---- 11 kV GIS switchboard: along the panel room's east side, facing the 33 kV boards, as deep as they are ---- */
+const GIS11={x:-8.1,z:-53.1,length:24,depth:3}; // G11 in twin-data.json has the matching bounds
+function loadGIS11(){
+  if(!window.buildGIS11||!byId.G11)return;
+  scene.remove(groups.G11);for(let i=pickables.length-1;i>=0;i--)if(pickables[i].userData.cid==='G11')pickables.splice(i,1); // the stand-in box
+  const g=window.buildGIS11(GIS11);g.rotation.y=Math.PI/2;g.position.set(GIS11.x,.045,GIS11.z);scene.add(g);
+  g.traverse(o=>{if(o.isMesh){o.userData.cid='G11';pickables.push(o)}});groups.G11=g;
+}
+const hallAt=new THREE.Vector3();
+function hallFrame(){
+  for(const h of [hall,panelHall]){if(!h)continue;
+    const d=camera.position.distanceTo(h.line?h.line.closestPointToPoint(camera.position,true,hallAt):h.center)/h.r,ramp=(a,b)=>Math.max(0,Math.min(1,(d-a)/(b-a)));
+    const want={roof:ramp(2.6,3.3),wall:ramp(2.1,3),base:1};
+    for(const g of ['roof','wall']){const o=want[g];if(h.shown[g]===o)continue;h.shown[g]=o;
+      for(const m of h.mats[g]){m.opacity=o;m.transparent=o<1;m.depthWrite=o>.6;m.visible=o>.02}
+      for(const x of h.meshes)if(h.mats[g].includes(x.material)){x.visible=o>.02;x.castShadow=o>.5}}
+  }
 }
 function loadStrings(){ // insulator tension strings that the USD adds on gantry faces
   if(!strings.length||window.GANTRY_BOTH_SIDES)return; /* the gantry model already carries strings on both faces */const parts=[],q=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),m4=new THREE.Matrix4(),sc=new THREE.Vector3();
@@ -660,11 +800,14 @@ function loadGisPipes(){ // gas-insulated line ducts with flanges at every bend
   if(!gisPipes.length)return;const mt=new THREE.MeshStandardMaterial({color:new THREE.Color(0xb9c2c8).convertSRGBToLinear(),metalness:.45,roughness:.38});mt.userData.lin=1;
   const fl=new THREE.MeshStandardMaterial({color:new THREE.Color(0x8d969c).convertSRGBToLinear(),metalness:.5,roughness:.4});fl.userData.lin=1;
   const sph=new THREE.SphereGeometry(PIPE_R,16,10),ring=new THREE.CylinderGeometry(PIPE_R*1.35,PIPE_R*1.35,.08,20),up=new THREE.Vector3(0,1,0);
-  for(const r of gisPipes){const v=r.map(q=>V3(...q));
+  const cream=new THREE.MeshStandardMaterial({color:new THREE.Color(0xcfcabb).convertSRGBToLinear(),metalness:.3,roughness:.45});cream.userData.lin=1;
+  const band=new THREE.MeshStandardMaterial({color:new THREE.Color(0xb4afa2).convertSRGBToLinear(),metalness:.4,roughness:.4});band.userData.lin=1;
+  for(const r of gisPipes){const v=r.map(q=>V3(...q)),R=r.incoming?IN_R:PIPE_R,k=R/PIPE_R,body=r.incoming?cream:mt,flg=r.incoming?band:fl;
     for(let i=1;i<v.length;i++){const a=v[i-1],b=v[i],L=a.distanceTo(b);if(L<1e-3)continue;const d=b.clone().sub(a).normalize();
-      const c=new THREE.Mesh(GC,mt);c.scale.set(PIPE_R,L,PIPE_R);c.position.copy(a).addScaledVector(d,L/2);c.quaternion.setFromUnitVectors(up,d);c.castShadow=c.receiveShadow=true;c.userData.cid='GIS';scene.add(c);pickables.push(c);
-      for(const t of [.06,L-.06]){const f=new THREE.Mesh(ring,fl);f.position.copy(a).addScaledVector(d,t);f.quaternion.setFromUnitVectors(up,d);f.castShadow=true;scene.add(f)}}
-    for(let i=1;i<v.length-1;i++){const s=new THREE.Mesh(sph,mt);s.position.copy(v[i]);s.castShadow=true;scene.add(s)}}
+      const c=new THREE.Mesh(GC,body);c.scale.set(R,L,R);c.position.copy(a).addScaledVector(d,L/2);c.quaternion.setFromUnitVectors(up,d);c.castShadow=c.receiveShadow=true;c.userData.cid='GIS';scene.add(c);pickables.push(c);
+      const at=[.06,L-.06];if(r.incoming){for(let t=3.2;t<L-1.5;t+=3.2)at.push(t)}
+      for(const t of at){const f=new THREE.Mesh(ring,flg);f.scale.set(k,r.incoming?1.8:1,k);f.position.copy(a).addScaledVector(d,t);f.quaternion.setFromUnitVectors(up,d);f.castShadow=true;scene.add(f)}}
+    for(let i=1;i<v.length-1;i++){const s=new THREE.Mesh(sph,body);s.scale.setScalar(r.incoming?k*1.18:1);s.position.copy(v[i]);s.castShadow=true;scene.add(s)}}
   // steel support frames
   const st=new THREE.MeshStandardMaterial({color:new THREE.Color(0x6d7378).convertSRGBToLinear(),metalness:.55,roughness:.5});st.userData.lin=1;
   const beam=(a,b,w)=>{const L=a.distanceTo(b),m=new THREE.Mesh(GB,st);m.scale.set(w,L,w);m.position.copy(a).lerp(b,.5);m.quaternion.setFromUnitVectors(up,b.clone().sub(a).normalize());m.castShadow=true;scene.add(m)};
@@ -673,6 +816,13 @@ function loadGisPipes(){ // gas-insulated line ducts with flanges at every bend
     for(let i=0;i<4;i++){const [b0,t0]=P[i],[b1,t1]=P[(i+1)%4];beam(t0,t1,.09);const lv=big?3:2;for(let j=0;j<lv;j++){const y0=h*j/lv,y1=h*(j+1)/lv;
       beam(b0.clone().setY(y0),b1.clone().setY(y1),.05);beam(b1.clone().setY(y0),b0.clone().setY(y1),.05)}}
     const pl=new THREE.Mesh(GB,st);pl.scale.set(w+.2,.08,w+.2);pl.position.copy(V3(x,h,z));scene.add(pl)}
+  for(const p of gisPortals){const x0=Math.min(...p.xs)-.65,x1=Math.max(...p.xs)+.65,h=IN_H-IN_R-.2;
+    for(const x of [x0,x1]){beam(V3(x,0,p.z),V3(x,h+.1,p.z),.16);const foot=new THREE.Mesh(GB,st);foot.scale.set(.5,.12,.5);foot.position.copy(V3(x,.06,p.z));scene.add(foot)}
+    for(const y of [h,h-.3])beam(V3(x0-.2,y,p.z),V3(x1+.2,y,p.z),.13);
+    const panels=2,top=h-.3;for(let j=0;j<panels;j++){const y0=.15+(top-.15)*j/panels,y1=.15+(top-.15)*(j+1)/panels;
+      beam(V3(x0,y0,p.z),V3(x1,y1,p.z),.07);beam(V3(x1,y0,p.z),V3(x0,y1,p.z),.07)}
+    beam(V3(x0,(top+.15)/2,p.z),V3(x1,(top+.15)/2,p.z),.08);
+    for(const x of p.xs){const saddle=new THREE.Mesh(GB,st);saddle.scale.set(IN_R*2.2,.2,.34);saddle.position.copy(V3(x,h+.16,p.z));saddle.castShadow=true;scene.add(saddle)}}
   // SF6-to-air bushings with sheds, cap and terminal stud
   const bm=new THREE.MeshStandardMaterial({color:new THREE.Color(0x8a8f92).convertSRGBToLinear(),roughness:.55,metalness:.1});bm.userData.lin=1;
   const shed=new THREE.CylinderGeometry(.36,.36,.05,18);
@@ -721,6 +871,45 @@ function loadGantries(){
 function weld(pos,idx){const map=new Map(),np=[],rm=new Uint32Array(pos.length/3);
   for(let v=0;v<pos.length/3;v++){const k=Math.round(pos[v*3]*2e4)+','+Math.round(pos[v*3+1]*2e4)+','+Math.round(pos[v*3+2]*2e4);let j=map.get(k);if(j===undefined){j=np.length/3;map.set(k,j);np.push(pos[v*3],pos[v*3+1],pos[v*3+2])}rm[v]=j}
   const ni=new Uint32Array(idx.length);for(let i=0;i<idx.length;i++)ni[i]=rm[idx[i]];return {pos:new Float32Array(np),idx:ni}}
+/* ---- structure modelled on the site video (a motor-operated isolator), used at the line-bay and Bay A to D breaker positions ---- */
+// xs: phase centres, z: middle of the structure, was: height the conductors reached on the old breaker
+const ISOS={'L1-CB':{xs:[19.48,22.48,25.44],z:57.74,was:6.88,label:['BAY L1','L1 CB']},'L2-CB':{xs:[31.06,34.04,37.01],z:57.74,was:6.88,label:['BAY L2','L2 CB']},
+  'A-CB':{xs:[19.35,22.52,25.68],z:-65.45,was:7.28,label:['BAY A','A CB']},'B-CB':{xs:[30.41,33.58,36.73],z:-65.45,was:7.28,label:['BAY B','B CB']},
+  'C-CB':{xs:[-28.15,-24.97,-21.82],z:-65.45,was:7.28,label:['BAY C','C CB']},'D-CB':{xs:[-16.82,-13.65,-10.49],z:-65.45,was:7.28,label:['BAY D','D CB']}};
+const ISO={half:1.6,top:5.56,tube:.8},isos={};
+function isoRewire(){ // bay conductors now come down to the two outer terminals
+  for(const o of Object.values(ISOS))for(const w of wires){const L=w.p.length;for(const i of [0,L-1]){const q=w.p[i];
+    if(Math.abs(q[1]-o.was)>.1||Math.abs(q[2]-o.z)>2.4||!o.xs.some(x=>Math.abs(q[0]-x)<.15))continue;
+    const dy=ISO.top-q[1],dz=o.z+(q[2]>o.z?1:-1)*(ISO.half+ISO.tube)-q[2];
+    w.p=w.p.map((p,k)=>{const t=(i?k/(L-1):1-k/(L-1))**2;return [p[0],p[1]+dy*t,p[2]+dz*t]})}}
+}
+function loadIsolator(){
+  if(!window.buildIsolator)return;
+  for(const [id,o] of Object.entries(ISOS)){if(!byId[id])continue;
+    const m=isos[id]=window.buildIsolator({xs:o.xs,z:-o.z,top:ISO.top,label:o.label});
+    m.group.traverse(n=>{if(n.isMesh){n.userData.cid=id;pickables.push(n)}});scene.add(m.group);}
+}
+function isoFrame(){for(const m of Object.values(isos))m.door.rotation.y+=((camera.position.distanceTo(m.doorAt)<11?-1.9:0)-m.door.rotation.y)*.08} // drive box opens when you come close
+/* ---- live-tank unit on a lattice stand, modelled on a site photo, at the bus-side isolator positions ---- */
+// names: the old mesh instances it replaces; old: where the conductors reached those
+const CTS={'L2-89B':{xs:[30.88,33.73,36.65],z:51.67,old:[51.38,51.96],top:5.56,reach:.85,names:['tower11_03','tower11_04','tower11_05']},
+  'L1-89B':{xs:[19.88,22.73,25.65],z:51.67,old:[51.38,51.96],top:5.56,reach:.85,names:['tower11_06','tower11_07','tower11_08']},
+  'A-89S':{xs:[19.15,22.41,25.46],z:-75.92,old:[-75.92],top:6.3,reach:.85,names:[]},'B-89S':{xs:[30.83,33.71,37.13],z:-76.1,old:[-76.1],top:6.3,reach:.85,names:[]},
+  'C-89S':{xs:[-28.17,-24.91,-21.86],z:-75.42,old:[-75.42],top:6.3,reach:.85,names:[]},'D-89S':{xs:[-16.68,-13.79,-10.38],z:-75.42,old:[-75.42],top:6.3,reach:.85,names:[]}},cts={};
+const ctNames=()=>window.buildCT?Object.values(CTS).flatMap(o=>o.names):[];
+function ctRewire(){ // bay conductors now end on the two primary terminals
+  if(!window.buildCT)return;
+  for(const o of Object.values(CTS))for(const w of wires){const L=w.p.length;for(const i of [0,L-1]){const q=w.p[i];
+    if(Math.abs(q[1]-o.top)>.1||!o.old.some(z=>Math.abs(q[2]-z)<.1)||!o.xs.some(x=>Math.abs(q[0]-x)<.15))continue;
+    const dz=o.z+(w.p[i?0:L-1][2]>o.z?1:-1)*o.reach-q[2];
+    w.p=w.p.map((p,k)=>{const t=(i?k/(L-1):1-k/(L-1))**2;return [p[0],p[1],p[2]+dz*t]})}}
+}
+function loadCTs(){
+  if(!window.buildCT)return;
+  for(const [id,o] of Object.entries(CTS)){if(!byId[id])continue;
+    const m=cts[id]=window.buildCT({xs:o.xs,z:-o.z,top:o.top,reach:o.reach});
+    m.group.traverse(n=>{if(n.isMesh){n.userData.cid=id;pickables.push(n)}});scene.add(m.group);}
+}
 function loadEquipment(){
   const D=window.EQUIPMENT_MODELS;if(!D)return;
   const owner={};for(const c of comps)for(const p of c.parts)owner[p.n]=c.id;owner._phase_tower='TWR';
@@ -729,24 +918,27 @@ function loadEquipment(){
     g.traverse(o=>{if(o.isMesh){const i=pickables.indexOf(o);if(i>=0)pickables.splice(i,1)}});g.clear()}
   const dec=(b,T)=>{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new T(u.buffer)};
   const m4=new THREE.Matrix4();
-  for(const t in D){const ty=D[t];
+  for(const t in D){const ty=D[t],inst=window.buildIsolator?ty.inst.filter(it=>!ISOS[owner[it.n]]&&!(window.buildCT&&CTS[owner[it.n]])):ty.inst;
     for(const p of ty.parts){
       const q=dec(p.p,Uint16Array),pos=new Float32Array(q.length);for(let i=0;i<q.length;i++){const a=i%3;pos[i]=p.mn[a]+q[i]/65535*p.sz[a]}
       let geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setIndex(new THREE.BufferAttribute(dec(p.i,p.w===32?Uint32Array:Uint16Array),1));geo.computeVertexNormals();
       const smooth=t==='tower11';if(smooth){const W=weld(pos,dec(p.i,p.w===32?Uint32Array:Uint16Array));geo=smoothGIS(W.pos,W.idx,{iter:0,crease:p.c[0]+p.c[1]+p.c[2]===0?31:40})}
       const mt=new THREE.MeshStandardMaterial({color:new THREE.Color(p.c[0],p.c[1],p.c[2]).convertLinearToSRGB(),metalness:Math.min(.3,p.m),roughness:.55,side:THREE.DoubleSide,flatShading:!smooth});
-      const im=new THREE.InstancedMesh(geo,mt,ty.inst.length);
-      ty.inst.forEach((it,k)=>{m4.set(...it.m);im.setMatrixAt(k,m4)});im.instanceMatrix.needsUpdate=true;
-      im.castShadow=im.receiveShadow=true;im.userData.cids=ty.inst.map(it=>owner[it.n]);im.computeBoundingSphere&&im.computeBoundingSphere();
-      im.frustumCulled=false;scene.add(im);pickables.push(im);
+      const skins=(t==='isulator02'||t==='post_insulator')&&window.texturePlatformSet?window.texturePlatformSet(pos,geo.index.array,inst[0].m,t):[[geo,mt]]; // CT platform sets and post insulators get textured pieces
+      for(const [geo,mt] of skins){
+      const im=new THREE.InstancedMesh(geo,mt,inst.length);
+      inst.forEach((it,k)=>{m4.set(...it.m);im.setMatrixAt(k,m4)});im.instanceMatrix.needsUpdate=true;
+      im.castShadow=im.receiveShadow=true;im.userData.cids=inst.map(it=>owner[it.n]);im.computeBoundingSphere&&im.computeBoundingSphere();
+      im.frustumCulled=false;scene.add(im);pickables.push(im);}
     }}
 }
 function size(){const el=$('view');const w=el.clientWidth,h=el.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
 const VIEWS={overview:[[95,120,-175],[0,0,-25]],incoming:[[75,48,25],[25,4,58]],t1:[[62,30,-12],[29,4,14]],bus:[[48,62,-45],[2,4,-98]],t2:[[-75,42,-22],[-18,3,32]]};
 function flyTo(pos,tgt,instant){const p=V3(...pos),t=V3(...tgt);if(instant){camera.position.copy(p);controls.target.copy(t);controls.update();return}fly={p0:camera.position.clone(),t0:controls.target.clone(),p,t,s:performance.now()}}
 function view(v,instant){document.querySelectorAll('#vbar [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));const [p,t]=VIEWS[v];flyTo(p,t,instant)}
-function focus(id){const b=S.unit!=null&&S.sel===id?selBoxOf():compBox(byId[id]);const c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());const d=Math.max(S.unit!=null?19:14,s.length()*(S.unit!=null?1.8:1.3));
-  const dir=camera.position.clone().sub(controls.target).normalize();fly={p0:camera.position.clone(),t0:controls.target.clone(),t:c,p:c.clone().add(dir.multiplyScalar(d)),s:performance.now()}}
+function focus(id){const b=S.unit!=null&&S.sel===id?selBoxOf():compBox(byId[id]);const c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());const d=id==='GIS'&&hall?hall.r*3.6:Math.max(S.unit!=null?19:14,s.length()*(S.unit!=null?1.8:1.3)); // the GIS hall is first shown closed
+  // the 11 kV board faces the 33 kV boards, so look down at it from their side
+  const dir=(byId[id].host||id)==='G11'?new THREE.Vector3(-13,23,8).normalize():camera.position.clone().sub(controls.target).normalize();fly={p0:camera.position.clone(),t0:controls.target.clone(),t:c,p:c.clone().add(dir.multiplyScalar(d)),s:performance.now()}}
 const col=new THREE.Color();
 function frame(now){
   const dt=Math.min(.1,(now-last)/1000);last=now;stepSparks(dt);if((texTick+=dt)>1){texTick=0;applySurfaceTextures()}
@@ -762,6 +954,7 @@ function frame(now){
   }
   pts.geometry.attributes.position.needsUpdate=true;pts.geometry.attributes.color.needsUpdate=true;
   // labels
+  hallFrame();isoFrame();
   placeUnitTag($('view').getBoundingClientRect());
   if(S.labels){const r=$('view').getBoundingClientRect();const placed=[];const order=Object.keys(labelEls).sort((a,b)=>(b===S.sel)-(a===S.sel));
     for(const id of order){const b=compBox(byId[id]);const c=b.getCenter(new THREE.Vector3());c.y=b.max.y+1.2;c.project(camera);const d=labelEls[id];
@@ -1069,13 +1262,13 @@ function start(d){
   log('Twin started: all bays in service');update(true);
   if(S.sel)select(S.sel);
   setInterval(tick,1000);requestAnimationFrame(animLoop);
-  try{if(!window.THREE)throw new Error('3D library did not load');initThree();loadEquipment();linearize();loadTransformers();loadGantries();loadGIS220();loadGisPipes();loadStrings();paintWires();loadRoadLights();embedInit();if(S.sel)select(S.sel);requestAnimationFrame(frame)}
+  try{if(!window.THREE)throw new Error('3D library did not load');initThree();loadEquipment();loadIsolator();loadCTs();linearize();loadTransformers();loadGantries();loadGIS220();loadGisPipes();loadPanelHall();loadGIS11();loadStrings();paintWires();loadRoadLights();embedInit();if(S.sel)select(S.sel);requestAnimationFrame(frame)}
   catch(err){$('loading').textContent='3D view unavailable here ('+err.message+'). The diagram and readings below still work.'}
 }
 fetch('twin-data.json').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(d=>{
-  comps=d.components;wires=d.wires;strings=d.strings||[];addEndGantryStrings();lineGantryJumpers();snapToStrings();ctStuds();gisRewire();
+  comps=d.components;wires=d.wires;strings=d.strings||[];addEndGantryStrings();lineGantryJumpers();snapToStrings();ctStuds();gisRewire();isoRewire();ctRewire();
   for(const k of ['T3','T4'])comps.push({id:k+'-CB',label:'33 kV breaker to '+k,kind:'breaker',lvl:'33',fn:'Breaker in GIS panel board 1 that feeds 33/11 kV transformer '+k+'.',sw:true,parts:[],host:'G33-1'});
-  for(let i=1;i<=4;i++)comps.push({id:'Q'+i,label:'11 kV feeder Q'+i+' breaker',kind:'breaker',lvl:'11',fn:'Breaker in the 11 kV switchboard feeding 11 kV cable feeder Q'+i+', supplied by '+(i<3?'T3':'T4')+' through the 11 kV bus.',sw:true,parts:[],host:i<3?'T3':'T4'});
+  for(let i=1;i<=4;i++)comps.push({id:'Q'+i,label:'11 kV feeder Q'+i+' breaker',kind:'breaker',lvl:'11',fn:'Breaker in the 11 kV switchboard feeding 11 kV cable feeder Q'+i+', supplied by '+(i<3?'T3':'T4')+' through the 11 kV bus.',sw:true,parts:[],host:'G11'});
   for(const c of comps){byId[c.id]=c;if(c.sw)S.sw[c.id]=true}
   const h=window.claude?.hot;if(h?.ready)h.ready(start);else start(h?.data);
 }).catch(err=>{$('loading').textContent='Could not load the yard data ('+err.message+').';$('headline').textContent='Data failed to load.'});

@@ -68,6 +68,9 @@ add("SGAN", "South exit gantry", "gantry", "132", "Line exit for feeders F2 and 
 add("CTRL", "Control building", "building", "LV", "Houses the 33 kV GIS panels, the 11 kV switchboard, battery room and AC/DC distribution.", [f"Penel_Room/Cube_{n:02d}" for n in (1,2,3,4,5,6,7,8,10,12,13,14)])
 add("G33-2", "33 kV GIS panel board 2", "panel", "33", "Incomer from T2 and bus section of the 33 kV switchboard.", ["New_33kv_GIS_Panel2"], True)
 add("G33-1", "33 kV GIS panel board 1", "panel", "33", "Outgoing 33 kV breakers feeding the 33/11 kV transformers T3 and T4.", ["New_33kv_GIS_panal_1"])
+# the 11 kV switchboard comes from its own model (gis11-model.js), not from the scene export
+C.append(dict(id="G11", label="11 kV GIS panel board", kind="panel", lvl="11", fn="Indoor 11 kV switchboard supplied by transformers T3 and T4; feeds the 11 kV cable feeders Q1 to Q4.", sw=False,
+              parts=[dict(n="11KV_GIS", b=[-9.6,0,41.1,-6.6,4.98,65.1])]))
 add("T3", "Power transformer T3 (33/11 kV)", "transformer", "33", "Steps 33 kV down to 11 kV for the 11 kV distribution feeders Q1 and Q2; shares the 11 kV bus with T4.", ["transformer_low_poly_01"])
 add("T4", "Power transformer T4 (33/11 kV)", "transformer", "33", "Steps 33 kV down to 11 kV for the 11 kV distribution feeders Q3 and Q4; shares the 11 kV bus with T3.", ["transformer_low_poly_02"])
 add("ACDB", "AC distribution board", "panel", "LV", "Distributes 415 V AC to station loads and battery chargers.", ["ACDB"])

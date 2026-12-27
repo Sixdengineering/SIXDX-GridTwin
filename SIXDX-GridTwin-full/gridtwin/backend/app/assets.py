@@ -36,7 +36,7 @@ RATINGS = {
 
 
 def _bay(cid: str, kind: str) -> str:
-    if cid in ("T1", "T2", "T3", "T4"):
+    if cid in ("T1", "T2", "T3", "T4", "G11"):
         return cid
     if cid.startswith("BUS") or cid in ("BGAN",):
         return "BUS"
@@ -51,7 +51,7 @@ def _bay(cid: str, kind: str) -> str:
 BAY_NAME = {"L1": "220 kV line bay L1", "L2": "220 kV line bay L2", "L": "220 kV line / GIS", "T1": "Transformer T1",
             "T2": "Transformer T2", "T3": "Transformer T3", "T4": "Transformer T4", "A": "132 kV bay A", "B": "132 kV bay B",
             "C": "132 kV bay C", "D": "132 kV bay D", "F1": "Feeder F1", "F2": "Feeder F2", "F3": "Feeder F3",
-            "BUS": "132 kV double bus", "G33": "33 kV GIS", "SS": "Station services", "YARD": "Yard / site"}
+            "BUS": "132 kV double bus", "G33": "33 kV GIS", "G11": "11 kV GIS", "SS": "Station services", "YARD": "Yard / site"}
 
 
 def _rating(cid, cls, lvl):
