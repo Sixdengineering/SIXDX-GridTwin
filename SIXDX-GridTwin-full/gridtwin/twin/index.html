@@ -104,6 +104,7 @@ body.embed .lab small{display:none}body.embed .lab{box-shadow:0 0 0 2px var(--st
 /* cable room: a walk-in view under the panel hall */
 #vbar #cableBtn{background:#f0b428;color:#111;border-color:#f0b428;font-weight:600}
 #cableHud{display:none;position:absolute;right:10px;bottom:10px;left:10px;pointer-events:none;color:#e8edf0;font-size:13px}
+#vbar #cableBtn[hidden]{display:none}
 #view.in-cable #cableHud{display:flex;align-items:flex-end;justify-content:flex-end;flex-direction:column;gap:8px}
 #view.in-cable #labels,#view.in-cable #legend,#view.in-cable #vbar button:not(#cableBtn){display:none!important}
 #cableHud p{margin:0;background:rgba(14,18,21,.82);padding:6px 10px;border-radius:6px}
@@ -158,7 +159,7 @@ body.embed .lab small{display:none}body.embed .lab{box-shadow:0 0 0 2px var(--st
       <button data-v="t1">Transformer T1</button>
       <button data-v="bus">132 kV bus yard</button>
       <button data-v="t2">T2 &amp; control building</button>
-      <button id="cableBtn">Enter cable room</button>
+      <button id="cableBtn" hidden>Enter cable room</button>
       <button id="tl">Labels: on</button>
     </div>
     <div id="legend"><span><i style="background:var(--v220)"></i>220 kV</span><span><i style="background:var(--v132)"></i>132 kV</span><span><i style="background:var(--v33)"></i>33 kV cable</span><span><i style="background:var(--v11)"></i>11 kV</span><span><i style="background:var(--vlv)"></i>415 V</span><span><i style="background:var(--vdc)"></i>DC</span><span><i style="background:#4a535a"></i>De-energised</span></div>
@@ -811,6 +812,12 @@ function hallFrame(){
       for(const x of h.meshes)if(h.mats[g].includes(x.material)){x.visible=o>.02;x.castShadow=o>.5}}
   }
 }
+// the cable room is reached from the panel room: its button shows only while that hall is open and you are looking into it
+function cableBtnFrame(){
+  const h=panelHall,t=controls.target;
+  const inside=!!h&&h.shown.wall<.5&&t.x>h.box.min.x&&t.x<h.box.max.x&&t.z>h.box.min.z&&t.z<h.box.max.z;
+  $('cableBtn').hidden=!inside;
+}
 function loadStrings(){ // insulator tension strings that the USD adds on gantry faces
   if(!strings.length||window.GANTRY_BOTH_SIDES)return; /* the gantry model already carries strings on both faces */const parts=[],q=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),m4=new THREE.Matrix4(),sc=new THREE.Vector3();
   const disc=new THREE.CylinderGeometry(.12,.12,.045,14),rod=new THREE.CylinderGeometry(.022,.022,1,6);
@@ -997,7 +1004,7 @@ function frame(now){
   }
   pts.geometry.attributes.position.needsUpdate=true;pts.geometry.attributes.color.needsUpdate=true;
   // labels
-  hallFrame();isoFrame();
+  hallFrame();cableBtnFrame();isoFrame();
   placeUnitTag($('view').getBoundingClientRect());
   if(S.labels){const r=$('view').getBoundingClientRect();const placed=[];const order=Object.keys(labelEls).sort((a,b)=>(b===S.sel)-(a===S.sel));
     for(const id of order){const b=compBox(byId[id]);const c=b.getCenter(new THREE.Vector3());c.y=b.max.y+1.2;c.project(camera);const d=labelEls[id];
