@@ -103,5 +103,6 @@
     return [[join(porcelain), M.porc], [join(metal), M.flange]];
   }
 
+  window.yardSurfaces = () => M || (M = materials()); // the arrester model uses the same ones
   window.skinBreaker = (pos, index, isInsulators) => { M = M || materials(); return isInsulators ? insulators(pos) : structure(pos, index); };
 })();

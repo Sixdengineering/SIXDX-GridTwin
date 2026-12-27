@@ -226,6 +226,7 @@ body.embed .lab small{display:none}body.embed .lab{box-shadow:0 0 0 2px var(--st
 <script src="ct-model.js"></script>
 <script src="platform-texture.js"></script>
 <script src="breaker-model.js"></script>
+<script src="arrester-model.js"></script>
 <script src="gis11-model.js"></script>
 <script src="cable-room.js"></script>
 <script>
@@ -955,7 +956,13 @@ function loadEquipment(){
   // the 33 kV and 11 kV rows are exchanged in the panel room: half a turn about x -13.3, data z 53.55
   const turn33=new THREE.Matrix4().makeRotationY(Math.PI).setPosition(-26.6,0,-107.1);
   for(const t in D){const ty=D[t],inst=window.buildIsolator?ty.inst.filter(it=>!ISOS[owner[it.n]]&&!(window.buildCT&&CTS[owner[it.n]])):ty.inst;
-    for(const p of ty.parts){
+    // surge arresters are redrawn: one detailed unit, stood where each old one was
+    const arrester=t==='rework'&&window.buildArrester&&window.yardSurfaces?window.buildArrester():null;
+    if(arrester){const p=ty.parts[2],mid=new THREE.Vector3(p.mn[0]+p.sz[0]/2,0,p.mn[2]+p.sz[2]/2);
+      for(const [geo,mt] of arrester){const im=new THREE.InstancedMesh(geo,mt,inst.length);
+        inst.forEach((it,k)=>{const at=mid.clone().applyMatrix4(m4.set(...it.m));im.setMatrixAt(k,m4.makeTranslation(at.x,0,at.z))});im.instanceMatrix.needsUpdate=true;
+        im.castShadow=im.receiveShadow=true;im.userData.cids=inst.map(it=>owner[it.n]);im.frustumCulled=false;scene.add(im);pickables.push(im)}}
+    else for(const p of ty.parts){
       const q=dec(p.p,Uint16Array),pos=new Float32Array(q.length);for(let i=0;i<q.length;i++){const a=i%3;pos[i]=p.mn[a]+q[i]/65535*p.sz[a]}
       let geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setIndex(new THREE.BufferAttribute(dec(p.i,p.w===32?Uint32Array:Uint16Array),1));geo.computeVertexNormals();
       const smooth=t==='tower11';if(smooth){const W=weld(pos,dec(p.i,p.w===32?Uint32Array:Uint16Array));geo=smoothGIS(W.pos,W.idx,{iter:0,crease:p.c[0]+p.c[1]+p.c[2]===0?31:40})}
