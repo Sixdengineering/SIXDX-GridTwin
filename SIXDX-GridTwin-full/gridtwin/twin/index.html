@@ -101,6 +101,19 @@ footer{padding:20px 0 40px}
 body.embed{overflow:hidden}body.embed header,body.embed .kpis,body.embed aside,body.embed section,body.embed details,body.embed #legend{display:none!important}
 body.embed .wrap{max-width:none;padding:0}body.embed .main{display:block}body.embed #view{height:100vh;min-height:0}
 body.embed .lab small{display:none}body.embed .lab{box-shadow:0 0 0 2px var(--st,transparent)}body.embed .lab[data-hide]{display:none!important}
+/* cable room: a walk-in view under the panel hall */
+#vbar #cableBtn{background:#f0b428;color:#111;border-color:#f0b428;font-weight:600}
+#cableHud{display:none;position:absolute;right:10px;bottom:10px;left:10px;pointer-events:none;color:#e8edf0;font-size:13px}
+#view.in-cable #cableHud{display:flex;align-items:flex-end;justify-content:flex-end;flex-direction:column;gap:8px}
+#view.in-cable #labels,#view.in-cable #legend,#view.in-cable #vbar button:not(#cableBtn){display:none!important}
+#cableHud p{margin:0;background:rgba(14,18,21,.82);padding:6px 10px;border-radius:6px}
+#cableHud .pad{display:grid;grid-template-columns:repeat(3,48px);gap:6px}
+#cableHud .pad button{pointer-events:auto;touch-action:none;user-select:none;height:44px;background:rgba(14,18,21,.82);color:#e8edf0;border:1px solid #3a434a;border-radius:6px}
+#cableHud .pad button:nth-child(1){grid-column:2}
+#cableHud .pad button:nth-child(2){grid-column:1;grid-row:2}
+#cableHud .pad button:nth-child(3){grid-column:2;grid-row:2}
+#cableHud .pad button:nth-child(4){grid-column:3;grid-row:2}
+@media(max-width:600px){#cableHud .keys{display:none}body.embed #cableHud{bottom:64px}}
 /* phones: camera buttons in one swipeable row so they do not cover the yard */
 @media(max-width:600px){body.embed #vbar{flex-wrap:nowrap;overflow-x:auto;pointer-events:auto;scrollbar-width:none}body.embed #vbar button{flex:none}}
 </style>
@@ -130,12 +143,22 @@ body.embed .lab small{display:none}body.embed .lab{box-shadow:0 0 0 2px var(--st
   <div id="view">
     <div id="loading">Loading 3D yard…</div>
     <div id="labels"></div>
+    <div id="cableHud">
+      <p><b>Cable room</b> under the panel hall · drag to look around<span class="keys"> · W A S D or arrow keys to walk</span></p>
+      <div class="pad">
+        <button data-m="fwd" data-d="1" aria-label="Walk forward">▲</button>
+        <button data-m="turn" data-d="1" aria-label="Turn left">◀</button>
+        <button data-m="fwd" data-d="-1" aria-label="Walk back">▼</button>
+        <button data-m="turn" data-d="-1" aria-label="Turn right">▶</button>
+      </div>
+    </div>
     <div id="vbar">
       <button data-v="overview" class="on">Overview</button>
       <button data-v="incoming">220 kV line bays</button>
       <button data-v="t1">Transformer T1</button>
       <button data-v="bus">132 kV bus yard</button>
       <button data-v="t2">T2 &amp; control building</button>
+      <button id="cableBtn">Enter cable room</button>
       <button id="tl">Labels: on</button>
     </div>
     <div id="legend"><span><i style="background:var(--v220)"></i>220 kV</span><span><i style="background:var(--v132)"></i>132 kV</span><span><i style="background:var(--v33)"></i>33 kV cable</span><span><i style="background:var(--v11)"></i>11 kV</span><span><i style="background:var(--vlv)"></i>415 V</span><span><i style="background:var(--vdc)"></i>DC</span><span><i style="background:#4a535a"></i>De-energised</span></div>
@@ -202,6 +225,7 @@ body.embed .lab small{display:none}body.embed .lab{box-shadow:0 0 0 2px var(--st
 <script src="ct-model.js"></script>
 <script src="platform-texture.js"></script>
 <script src="gis11-model.js"></script>
+<script src="cable-room.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -475,8 +499,8 @@ function initThree(){
   // picking
   const ray=new THREE.Raycaster(),mv=new THREE.Vector2();let down=null;
   renderer.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
-  renderer.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const r=renderer.domElement.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mv,camera);const h=ray.intersectObjects(pickables,false)[0];if(h){const id=h.object.userData.cid||(h.object.userData.cids&&h.object.userData.cids[h.instanceId]);if(id){const u=unitAt(id,h);pickedUnit=(S.sel===id&&S.unit===u)?null:u;select(id,false)}}});
-  renderer.domElement.addEventListener('wheel',e=>{if(e.deltaY>=0)return;const r=renderer.domElement.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mv,camera);
+  renderer.domElement.addEventListener('pointerup',e=>{if((cableRoom&&cableRoom.active)||!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const r=renderer.domElement.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mv,camera);const h=ray.intersectObjects(pickables,false)[0];if(h){const id=h.object.userData.cid||(h.object.userData.cids&&h.object.userData.cids[h.instanceId]);if(id){const u=unitAt(id,h);pickedUnit=(S.sel===id&&S.unit===u)?null:u;select(id,false)}}});
+  renderer.domElement.addEventListener('wheel',e=>{if(e.deltaY>=0||(cableRoom&&cableRoom.active))return;const r=renderer.domElement.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mv,camera);
     for(const hl of [hall,panelHall]){if(!hl||!ray.ray.intersectsBox(hl.box))continue;const h=ray.intersectObjects(pickables,false)[0];
       if(!h||h.object.userData.cid===hl.cid){fly=null;controls.target.lerp(hl.line?hl.line.closestPointToPoint(ray.ray.intersectBox(hl.box,new THREE.Vector3()),true,new THREE.Vector3()):hl.center,.18)}break}},{passive:true});
   const ro=new ResizeObserver(size);ro.observe(el);size();
@@ -939,13 +963,28 @@ function loadEquipment(){
 function size(){const el=$('view');const w=el.clientWidth,h=el.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
 const VIEWS={overview:[[95,120,-175],[0,0,-25]],incoming:[[75,48,25],[25,4,58]],t1:[[62,30,-12],[29,4,14]],bus:[[48,62,-45],[2,4,-98]],t2:[[-75,42,-22],[-18,3,32]]};
 function flyTo(pos,tgt,instant){const p=V3(...pos),t=V3(...tgt);if(instant){camera.position.copy(p);controls.target.copy(t);controls.update();return}fly={p0:camera.position.clone(),t0:controls.target.clone(),p,t,s:performance.now()}}
-function view(v,instant){document.querySelectorAll('#vbar [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));const [p,t]=VIEWS[v];flyTo(p,t,instant)}
+/* ---- the cable room below the panel hall ---- */
+let cableRoom=null;
+const cableLoad=e=>{const el=E[e];return el&&el.on&&el.P>.001?Math.min(1.4,el.I/el.ir):-1};
+function toggleCableRoom(){
+  if(cableRoom&&cableRoom.active)return leaveCableRoom();
+  if(!window.buildCableRoom)return;
+  if(!cableRoom)cableRoom=window.buildCableRoom(renderer,LV);
+  cableRoom.active=true;cableRoom.enter();controls.enabled=false;fly=null;$('view').classList.add('in-cable');$('cableBtn').textContent='← Exit cable room';
+}
+function leaveCableRoom(){
+  if(!cableRoom||!cableRoom.active)return;
+  cableRoom.active=false;cableRoom.leave();controls.enabled=true;$('view').classList.remove('in-cable');$('cableBtn').textContent='Enter cable room';
+}
+function view(v,instant){leaveCableRoom();document.querySelectorAll('#vbar [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));const [p,t]=VIEWS[v];flyTo(p,t,instant)}
 function focus(id){const b=S.unit!=null&&S.sel===id?selBoxOf():compBox(byId[id]);const c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());const d=id==='GIS'&&hall?hall.r*3.6:Math.max(S.unit!=null?19:14,s.length()*(S.unit!=null?1.8:1.3)); // the GIS hall is first shown closed
   // the 11 kV board faces the 33 kV boards, so look down at it from their side
   const dir=(byId[id].host||id)==='G11'?new THREE.Vector3(13,23,8).normalize():camera.position.clone().sub(controls.target).normalize();fly={p0:camera.position.clone(),t0:controls.target.clone(),t:c,p:c.clone().add(dir.multiplyScalar(d)),s:performance.now()}}
 const col=new THREE.Color();
 function frame(now){
-  const dt=Math.min(.1,(now-last)/1000);last=now;stepSparks(dt);if((texTick+=dt)>1){texTick=0;applySurfaceTextures()}
+  const dt=Math.min(.1,(now-last)/1000);last=now;stepSparks(dt);
+  if(cableRoom&&cableRoom.active){cableRoom.update(dt,S.paused?0:dt,cableLoad);renderer.render(cableRoom.scene,cableRoom.camera);requestAnimationFrame(frame);return}
+ if((texTick+=dt)>1){texTick=0;applySurfaceTextures()}
   if(fly){const k=Math.min(1,(now-fly.s)/900),e=k<.5?2*k*k:1-(-2*k+2)**2/2;camera.position.lerpVectors(fly.p0,fly.p,e);controls.target.lerpVectors(fly.t0,fly.t,e);if(k>=1)fly=null}
   controls.update();
   for(const w of wireObjs){
@@ -1043,6 +1082,7 @@ function embedInit(){
   setTimeout(()=>window.parent.postMessage({type:'gt-ready'},O),300);
 }
 function select(id,fromLabel){
+  leaveCableRoom();
   S.sel=id;const c=byId[id];S.unit=pickedUnit;pickedUnit=null;
   if(selBox&&c){selBox.box.copy(selBoxOf());selBox.visible=true}
   if(renderer&&(fromLabel||true))focus(id);
@@ -1244,6 +1284,9 @@ function bind(){
   $('restart').onclick=restartStation;
   $('resetall').onclick=()=>{if(S.load<=TRIP_AT)needRestart=false;for(const c of comps)if(c.sw)S.sw[c.id]=true;log('All breakers closed by operator');update(true)};
   document.querySelectorAll('#vbar [data-v]').forEach(b=>b.onclick=()=>view(b.dataset.v));
+  $('cableBtn').onclick=toggleCableRoom;
+  addEventListener('keydown',e=>{if(e.key==='Escape')leaveCableRoom()});
+  document.querySelectorAll('#cableHud [data-m]').forEach(b=>{const set=v=>()=>{if(cableRoom)cableRoom.move[b.dataset.m]=v};b.onpointerdown=set(+b.dataset.d);b.onpointerup=b.onpointerleave=b.onpointercancel=set(0)});
   $('tl').onclick=()=>{S.labels=!S.labels;$('tl').textContent='Labels: '+(S.labels?'on':'off');$('labels').style.display=S.labels?'':'none';snap()};
   $('q').oninput=paintTable;
   for(const k of ['r-t1','r-t2','r-t3','r-f1','r-f2','r-f3','r-q'])$(k).oninput=()=>update();
