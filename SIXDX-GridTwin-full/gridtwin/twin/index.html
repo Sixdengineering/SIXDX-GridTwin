@@ -449,17 +449,19 @@ function initThree(){
     
     
     ['D-CB',[[-14.1,7,-25],[-16,6,-4.6]],'132'],
-    ['T2-LV',[[-20,.4,4.6],[-17.5,.4,16],[-17.5,.4,39]],'33'],
-    ['T3-HV',[[-17,.4,58],[-22,.4,58],[-22,.4,47],[-25.8,.4,47]],'33'],['T4-HV',[[-17,.4,63],[-22,.4,63],[-22,.4,68],[-25.8,.4,68]],'33'],
+    ['T2-LV',[[-20,.4,4.6],[-17.5,.4,16],[-8.1,.4,30],[-8.1,.4,59]],'33'],
+    ['T3-HV',[[-8.1,.4,40.3],[-22,.4,40.3],[-22,.4,47],[-25.8,.4,47]],'33'],['T4-HV',[[-8.1,.4,48],[-13,.4,48],[-13,.4,68],[-25.8,.4,68]],'33'],
     ['Q1',[[-39.4,.4,43],[-44.6,.4,43]],'11'],['Q2',[[-39.4,.4,50],[-44.6,.4,50]],'11'],['Q3',[[-39.4,.4,64],[-44.6,.4,64]],'11'],['Q4',[[-39.4,.4,71],[-44.6,.4,71]],'11'],
     ['LV',[[-26,.4,47],[-12.8,.4,32.3]],'LV'],['LV',[[-12.8,.4,32.3],[-18.5,.4,32.3]],'LV'],
     ['DC',[[-18.5,.4,32.3],[-17.2,.4,17.4]],'DC'],['DC',[[-17.2,.4,17.4],[-18.4,.4,24.5]],'DC']];
   const all=wires.map(w=>({e:w.e,p:w.p,lvl:(w.e==='L1-CB'||w.e==='L2-CB'||w.e==='T1-HV')?'220':'132'})).concat(extra.map(([e,p,l])=>({e,p,lvl:l})));
   let np=0;
   for(const w of all){
-    const v=w.p.map(q=>V3(q[0],q[1],q[2]));let len=0;const cum=[0];for(let i=1;i<v.length;i++){len+=v[i].distanceTo(v[i-1]);cum.push(len)}
-    const line=wireTube(v);scene.add(line);
-    const n=Math.max(1,Math.round(len/2.6));wireObjs.push({...w,v,cum,len,line,n,off:np,ph:Math.random()});np+=n;
+    // ground-level runs are buried cables: no tube is shown, only the flow dots just above the floor
+    const buried=w.p.every(q=>q[1]<1);
+    const v=w.p.map(q=>V3(q[0],buried?.13:q[1],q[2]));let len=0;const cum=[0];for(let i=1;i<v.length;i++){len+=v[i].distanceTo(v[i-1]);cum.push(len)}
+    const line=wireTube(v);line.visible=!buried;scene.add(line);
+    const n=Math.max(1,Math.round(len/(buried?1.3:2.6)));wireObjs.push({...w,v,cum,len,line,n,off:np,ph:Math.random()});np+=n;
   }
   ptsPos=new Float32Array(np*3);ptsCol=new Float32Array(np*3);
   const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(ptsPos,3));pg.setAttribute('color',new THREE.BufferAttribute(ptsCol,3));
@@ -767,12 +769,12 @@ function loadPanelHall(){
   const footprints=comps.filter(c=>c.kind==='panel'||c.kind==='battery').map(c=>{const u=unitsOf(c.id),bx=u.length?u.reduce((all,o)=>all.union(o.box),new THREE.Box3()):compBox(c);return [bx.min.x,bx.max.x,bx.min.z,bx.max.z]});
   tiledFloor(x0,x1,z0,z1,footprints);
 }
-/* ---- 11 kV GIS switchboard: along the panel room's east side, facing the 33 kV boards, as deep as they are ---- */
-const GIS11={x:-8.1,z:-53.1,length:24,depth:3}; // G11 in twin-data.json has the matching bounds
+/* ---- 11 kV GIS switchboard: along the panel room's west side, facing the 33 kV boards, as deep as they are ---- */
+const GIS11={x:-18.5,z:-53.1,length:24,depth:3}; // G11 in twin-data.json has the matching bounds
 function loadGIS11(){
   if(!window.buildGIS11||!byId.G11)return;
   scene.remove(groups.G11);for(let i=pickables.length-1;i>=0;i--)if(pickables[i].userData.cid==='G11')pickables.splice(i,1); // the stand-in box
-  const g=window.buildGIS11(GIS11);g.rotation.y=Math.PI/2;g.position.set(GIS11.x,.045,GIS11.z);scene.add(g);
+  const g=window.buildGIS11(GIS11);g.rotation.y=-Math.PI/2;g.position.set(GIS11.x,.045,GIS11.z);scene.add(g);
   g.traverse(o=>{if(o.isMesh){o.userData.cid='G11';pickables.push(o)}});groups.G11=g;
 }
 const hallAt=new THREE.Vector3();
@@ -918,6 +920,8 @@ function loadEquipment(){
     g.traverse(o=>{if(o.isMesh){const i=pickables.indexOf(o);if(i>=0)pickables.splice(i,1)}});g.clear()}
   const dec=(b,T)=>{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new T(u.buffer)};
   const m4=new THREE.Matrix4();
+  // the 33 kV and 11 kV rows are exchanged in the panel room: half a turn about x -13.3, data z 53.55
+  const turn33=new THREE.Matrix4().makeRotationY(Math.PI).setPosition(-26.6,0,-107.1);
   for(const t in D){const ty=D[t],inst=window.buildIsolator?ty.inst.filter(it=>!ISOS[owner[it.n]]&&!(window.buildCT&&CTS[owner[it.n]])):ty.inst;
     for(const p of ty.parts){
       const q=dec(p.p,Uint16Array),pos=new Float32Array(q.length);for(let i=0;i<q.length;i++){const a=i%3;pos[i]=p.mn[a]+q[i]/65535*p.sz[a]}
@@ -927,7 +931,7 @@ function loadEquipment(){
       const skins=(t==='isulator02'||t==='post_insulator')&&window.texturePlatformSet?window.texturePlatformSet(pos,geo.index.array,inst[0].m,t):[[geo,mt]]; // CT platform sets and post insulators get textured pieces
       for(const [geo,mt] of skins){
       const im=new THREE.InstancedMesh(geo,mt,inst.length);
-      inst.forEach((it,k)=>{m4.set(...it.m);im.setMatrixAt(k,m4)});im.instanceMatrix.needsUpdate=true;
+      inst.forEach((it,k)=>{m4.set(...it.m);if(t.startsWith('gis33'))m4.premultiply(turn33);im.setMatrixAt(k,m4)});im.instanceMatrix.needsUpdate=true;
       im.castShadow=im.receiveShadow=true;im.userData.cids=inst.map(it=>owner[it.n]);im.computeBoundingSphere&&im.computeBoundingSphere();
       im.frustumCulled=false;scene.add(im);pickables.push(im);}
     }}
@@ -938,7 +942,7 @@ function flyTo(pos,tgt,instant){const p=V3(...pos),t=V3(...tgt);if(instant){came
 function view(v,instant){document.querySelectorAll('#vbar [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));const [p,t]=VIEWS[v];flyTo(p,t,instant)}
 function focus(id){const b=S.unit!=null&&S.sel===id?selBoxOf():compBox(byId[id]);const c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());const d=id==='GIS'&&hall?hall.r*3.6:Math.max(S.unit!=null?19:14,s.length()*(S.unit!=null?1.8:1.3)); // the GIS hall is first shown closed
   // the 11 kV board faces the 33 kV boards, so look down at it from their side
-  const dir=(byId[id].host||id)==='G11'?new THREE.Vector3(-13,23,8).normalize():camera.position.clone().sub(controls.target).normalize();fly={p0:camera.position.clone(),t0:controls.target.clone(),t:c,p:c.clone().add(dir.multiplyScalar(d)),s:performance.now()}}
+  const dir=(byId[id].host||id)==='G11'?new THREE.Vector3(13,23,8).normalize():camera.position.clone().sub(controls.target).normalize();fly={p0:camera.position.clone(),t0:controls.target.clone(),t:c,p:c.clone().add(dir.multiplyScalar(d)),s:performance.now()}}
 const col=new THREE.Color();
 function frame(now){
   const dt=Math.min(.1,(now-last)/1000);last=now;stepSparks(dt);if((texTick+=dt)>1){texTick=0;applySurfaceTextures()}
